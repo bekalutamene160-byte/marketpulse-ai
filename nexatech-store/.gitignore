@@ -1,0 +1,9 @@
+# the demo store's state contains registered webhook secrets — never commit it
+data/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local admin password; never commit.
+.env

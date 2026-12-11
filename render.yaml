@@ -1,0 +1,100 @@
+# MarketPulse AI — Render Blueprint (v10, free-tier architecture)
+# Docs: docs/DEPLOY_RENDER.md (Supabase setup, env meanings, limitations).
+#
+# $0 architecture: ONE static site + ONE free web service + your own free
+# cloud PostgreSQL (Supabase). There is deliberately:
+#   - NO Background Worker service: Render Free has no free worker product.
+#     The worker runs IN-PROCESS (MP_WORKER_INPROCESS=true): the same
+#     thread-mode runtime (no broker), driven by the PostgreSQL outbox with
+#     claims/leases/retries — safe for exactly one web-service instance.
+#   - NO persistent disks: not available on Render Free. Evidence bytes go to
+#     the ephemeral filesystem by default (documented limitation: evidence
+#     blobs do not survive redeploys). For durable evidence set the
+#     MP_EVIDENCE_S3_* variables (S3-compatible; Cloudflare R2 free tier works)
+#     and the existing S3 adapter is used instead.
+# Scaling out (paid): add a worker service with startCommand
+#   uv run python -m marketpulse.worker.app
+# plus a Redis instance and MP_REDIS_URL, and set MP_WORKER_INPROCESS=false.
+services:
+  - type: web
+    name: marketpulse-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install uv && uv sync --frozen
+    startCommand: uv run uvicorn marketpulse.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health/live
+    autoDeploy: true
+    envVars:
+      - key: MP_ENVIRONMENT
+        value: production
+      # Supabase: use the SESSION pooler (Supavisor, port 5432) for all
+      # connections. It supports persistent SQLAlchemy/psycopg sessions.
+      - key: MP_DATABASE_URL
+        sync: false
+      - key: MP_DATABASE_PROVISION_URL
+        sync: false
+      - key: MP_DATABASE_WEBHOOK_URL
+        sync: false
+      # v10: the API migrates the schema ONCE at boot (owner-role direct URL)
+      # so a fresh deploy against an empty database works on the first try.
+      # Single instance => no concurrent migrators. Fail-fast if missing.
+      - key: MP_DATABASE_DIRECT_URL
+        sync: false
+      - key: MP_AUTO_MIGRATE
+        value: "true"
+      # v10 free tier: the worker runs inside this web service (see header).
+      - key: MP_WORKER_INPROCESS
+        value: "true"
+      - key: MP_THREAD_CONSUMERS
+        value: "1"
+      - key: MP_CREDENTIALS_KEY
+        sync: false
+      - key: MP_LLM_PROVIDER
+        value: auto
+      - key: MP_LLM_MODEL
+        value: openai/gpt-oss-120b
+      - key: MP_LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: MP_LLM_API_KEY
+        sync: false
+      # Ephemeral evidence: honest free-tier default. The metadata/records live
+      # in PostgreSQL; only the raw bytes are ephemeral. Set MP_EVIDENCE_S3_*
+      # (e.g. Cloudflare R2) for durable evidence storage.
+      - key: MP_EVIDENCE_DIR
+        value: /tmp/evidence
+      - key: MP_EVIDENCE_LOCAL_OK_IN_PRODUCTION
+        value: "true"
+      - key: MP_EVIDENCE_S3_BUCKET
+        sync: false
+      - key: MP_EVIDENCE_S3_ENDPOINT_URL
+        sync: false
+      - key: MP_EVIDENCE_S3_ACCESS_KEY_ID
+        sync: false
+      - key: MP_EVIDENCE_S3_SECRET_ACCESS_KEY
+        sync: false
+      # Keeps the free database warm during a demo session (0 disables).
+      - key: MP_DB_KEEPALIVE_SECONDS
+        value: "60"
+      - key: MP_CORS_ORIGINS
+        sync: false
+      - key: MP_PUBLIC_BASE_URL
+        sync: false
+
+  - type: web
+    name: marketpulse-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

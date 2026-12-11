@@ -1,0 +1,27 @@
+[project]
+name = "nexatech-store"
+version = "1.0.0"
+description = "NexaTech demo store — a WooCommerce-shaped synthetic shop for the MarketPulse AI Phase 14 demo (NOT a real store)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "python-multipart>=0.0.9",
+    "uvicorn>=0.30",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["nexatech_store"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

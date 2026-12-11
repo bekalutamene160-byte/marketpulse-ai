@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets and local state: never commit these
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite3
+
+# Local NexaTech demo state is generated at runtime and must not ship.
+nexatech-store/data/
+
+# Collected evidence (screenshots, HTML snapshots) can be large.
+# **/ prefix: the dir lives at backend/data/evidence — a root-anchored
+# "data/evidence/" NEVER matched it, which is how 217 runtime blobs got
+# committed in earlier phases.
+**/data/evidence/
+
+# v9.7 LOCAL PostgreSQL mode: the embedded database cluster + its generated
+# passwords live under backend/data/localdb and must never be committed.
+**/data/localdb/
+
+# Frontend
+node_modules/
+dist/
+*.local
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+tsconfig.tsbuildinfo

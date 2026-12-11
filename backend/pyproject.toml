@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "marketpulse"
+version = "10.0.0"
+description = "MarketPulse AI backend: API, worker, deterministic intelligence services"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.14.0",
+    "argon2-cffi>=23.1.0",
+    "cryptography>=42.0.0",
+    "ddgs>=9.16.1",
+    "defusedxml>=0.7.1",
+    "dramatiq[redis]>=2.2.1",
+    "fastapi>=0.165.0",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-ai>=2.0.0",  # 2.x bundles all providers; the old [openai] extra name no longer exists
+    "pydantic-settings>=2.16.3",
+    "redis>=8.1.0",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.optional-dependencies]
+# v8.3 real-page scraping: headless Chromium for JS-rendered marketplaces
+# (Jiji and friends 403 plain HTTP fetches). Install with:
+#   uv sync --extra scraper && uv run playwright install chromium
+# The scraper degrades to plain HTTP when this extra is absent.
+scraper = ["playwright==1.65.1"]
+# v9.7 LOCAL PostgreSQL mode: REAL PostgreSQL binaries bundled as a pip
+# package (Windows / macOS / Linux wheels - no admin rights, no Docker, no
+# hosted account). Setup boots it with:
+#   uv sync --extra localdb && uv run python scripts/db/local_postgres.py start --env
+# The database is the same engine Neon runs - RLS, JSONB and SKIP LOCKED all
+# behave identically - but it lives on your own disk: zero cold starts, zero
+# quotas, zero network dependency, and your data stays yours.
+localdb = ["pgserver>=0.1.4"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+# Integration tests talk to real Postgres/Redis, so they are opt-in:
+#   uv run pytest -m integration
+# The live suite runs over the public internet (Neon/Upstash). A short local
+# network blip (Windows: "getaddrinfo failed", "Network is unreachable", ...)
+# must not fail the whole setup gate, so transient-looking failures rerun
+# automatically; everything else still fails fast (pytest-rerunfailures).
+addopts = "-ra --strict-markers --reruns 2 --reruns-delay 15 --only-rerun \"(getaddrinfo failed|Network is unreachable|connection timeout expired|server closed the connection unexpectedly|Connection refused|connection timed out|Could not connect to address)\" -m 'not integration'"
+markers = [
+    "integration: needs real PostgreSQL/Redis configured via MP_* environment or .env",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "migrations"]
+
+[tool.ruff.lint]
+# E/F pycodestyle+pyflakes, I imports, B bugbear, UP modern syntax,
+# S security (bandit rules), SIM simplifications, ASYNC async pitfalls
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "ASYNC"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "E501"]  # asserts are the point; test passwords are not real secrets; test tables may be wide
+"scripts/**" = ["E501", "S310", "S101"]  # diagnostics/eval scripts: fixed https URLs, long report lines, assert-based self-checks
+"migrations/**" = ["E501", "S608"]  # hand-written SQL DDL lines + validated GRANT role names
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+packages = ["marketpulse"]
+exclude = ["migrations/"]
+
+[[tool.mypy.overrides]]
+module = "argon2"
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.2",
+    "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-rerunfailures>=16.7",
+    "ruff>=0.17.6",
+    "sqlparse>=0.5.0",
+]

@@ -1,0 +1,191 @@
+# CI (blueprint Phase 0 + Phase 1). Written in the authoring environment; the first push to
+# GitHub is its first real run. Action versions are major tags; pin to commit SHAs in Phase 15.
+#
+# Phase 1 adds a PostgreSQL service container and runs the integration gate (app-role bootstrap,
+# migration, RLS + two-tenant isolation tests) so the tenant-security exit gate is verified in CI.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: marketpulse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The owner (superuser) connection for migrations + role bootstrap.
+      MP_DATABASE_DIRECT_URL: postgresql://postgres:postgres@localhost:5432/marketpulse
+      # The application role connection (created by bootstrap_app_role.py).
+      MP_DATABASE_URL: postgresql://marketpulse_app:ci-app-role-pw@localhost:5432/marketpulse
+      MP_DB_APP_ROLE: marketpulse_app
+      MP_DB_APP_PASSWORD: ci-app-role-pw
+      MP_ENVIRONMENT: test
+      MP_ENABLE_DEV_TENANT_HEADER: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest                      # unit tests (integration deselected)
+      - name: Bootstrap app role (ADR-0023)
+        run: uv run python scripts/db/bootstrap_app_role.py
+      - name: Apply migration
+        run: uv run alembic upgrade head
+      - name: Integration tests (migration, RLS, two-tenant isolation)
+        run: uv run pytest -m integration
+      - name: Dependency audit
+        run: uv run pip-audit --skip-editable
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+
+  # v8.2: the browser walkthrough as a machine-checked release gate. It replays
+  # docs/LIVE_DEMO_GUIDE.md against the REAL stack — postgres + redis services,
+  # API, worker, demo store (:8901) and the Vite dev server (:5173) — so "the
+  # demo broke" can never ship. The worker IS started (not just API + outbox):
+  # the exit gate asserts a SUCCEEDED api.reconcile run and the fired alert,
+  # and only the worker turns queued runs into those.
+  e2e:
+    needs: [backend]
+    # The gate is a release gate: a red walkthrough is a red build.
+    continue-on-error: false
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: marketpulse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Same database shape as the backend job (owner URL for bootstrap +
+      # migrations, app-role URL for the running services; ADR-0022/0023).
+      MP_DATABASE_DIRECT_URL: postgresql://postgres:postgres@localhost:5432/marketpulse
+      MP_DATABASE_URL: postgresql://marketpulse_app:ci-app-role-pw@localhost:5432/marketpulse
+      MP_DB_APP_ROLE: marketpulse_app
+      MP_DB_APP_PASSWORD: ci-app-role-pw
+      # The worker's job transport (ADR-003) — a service container, no cloud.
+      MP_REDIS_URL: redis://localhost:6379/0
+      # Credential storage for the API-store connect (FR-014). A throwaway
+      # CI-only key, same class as the CI database passwords above.
+      MP_CREDENTIALS_KEY: 90EdmtHNSHEx18LGvb2qla9PflmKdafN-OXwEiHjCmA=
+      MP_ENVIRONMENT: local
+      # Deliberately NOT true: with a database present the composition root
+      # wires REAL session authentication, and the walkthrough registers/logs
+      # in through the UI exactly like the demo guide (ADR-0024 / the v6 fix).
+      MP_ENABLE_DEV_TENANT_HEADER: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+      # Same Node as the frontend job (must satisfy the locked jsdom/undici engines).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+      - name: Bootstrap app role (ADR-0023)
+        working-directory: backend
+        run: uv run python scripts/db/bootstrap_app_role.py
+      - name: Apply migrations
+        working-directory: backend
+        run: uv run alembic upgrade head
+      - name: Install demo store dependencies
+        working-directory: nexatech-store
+        run: uv sync --locked
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install Playwright browser (chromium + OS deps)
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Start API (uvicorn :8000)
+        working-directory: backend
+        run: nohup uv run uvicorn marketpulse.main:create_app --factory --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
+      - name: "Start worker (dramatiq: workflow steps + outbox dispatcher)"
+        working-directory: backend
+        run: nohup uv run dramatiq marketpulse.worker.app --processes 1 --threads 4 > /tmp/worker.log 2>&1 &
+      - name: Start demo store (NexaTech :8901)
+        working-directory: nexatech-store
+        run: nohup uv run uvicorn nexatech_store.main:app --host 127.0.0.1 --port 8901 > /tmp/store.log 2>&1 &
+      - name: Start frontend (Vite dev server :5173)
+        working-directory: frontend
+        run: nohup npm run dev > /tmp/vite.log 2>&1 &
+      - name: Wait for API, store and frontend to answer
+        run: |
+          for url in \
+            http://127.0.0.1:8000/api/v1/health/live \
+            http://127.0.0.1:8901/healthz \
+            http://127.0.0.1:5173/; do
+            for attempt in $(seq 1 60); do
+              if curl -fsS "$url" > /dev/null; then
+                echo "$url is up"
+                break
+              fi
+              if [ "$attempt" = "60" ]; then
+                echo "::error::$url did not come up within 120s"; exit 1
+              fi
+              sleep 2
+            done
+          done
+      - name: Run the browser walkthrough gate
+        working-directory: frontend
+        run: npx playwright test

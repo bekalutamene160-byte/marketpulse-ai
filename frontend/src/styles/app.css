@@ -1,0 +1,451 @@
+/* Design tokens + global styles (blueprint 13.10).
+ *
+ * Premium dark navy foundation, restrained metallic-gold accent, light-gray
+ * typography. Gold marks selected/high-value emphasis only. Focus rings are
+ * always visible for keyboard navigation; motion respects reduced-motion. */
+@import "tailwindcss";
+
+@theme {
+  /* Foundations */
+  --color-navy-950: #060b16;
+  --color-navy-900: #0b1220;
+  --color-navy-850: #0e1626;
+  --color-navy-800: #131d31;
+  --color-navy-700: #1b2740;
+  --color-navy-600: #263452;
+
+  /* Accent: metallic gold for selection and high-value emphasis */
+  --color-gold-500: #c9a227;
+  --color-gold-400: #d9b545;
+  --color-gold-300: #e6c968;
+
+  /* Typography scale colors */
+  --color-ink-50: #f6f8fb;
+  --color-ink-200: #d5dae3;
+  --color-ink-400: #9aa4b5;
+  --color-ink-500: #7c8699;
+
+  /* Status colors (paired with text labels, never color-only) */
+  --color-status-ok: #34d399;
+  --color-status-warn: #fbbf24;
+  --color-status-error: #f87171;
+  --color-status-info: #60a5fa;
+
+  --radius-card: 0.75rem;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-navy-950 text-ink-50 antialiased;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Keyboard navigation: a clearly visible focus ring everywhere. */
+:focus-visible {
+  @apply outline-2 outline-offset-2 outline-gold-500;
+}
+
+/* Skip link: first tab stop on every page, visually hidden until focused. */
+.skip-link {
+  @apply absolute left-4 top-4 z-50 -translate-y-16 rounded-md bg-gold-500 px-4 py-2 font-medium text-navy-950 transition-transform;
+}
+.skip-link:focus-visible {
+  @apply translate-y-0;
+}
+
+/* Respect users who prefer less motion (accessibility). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* --- v8 wow kit: aurora backdrop, glow, page entrance ---------------------- */
+/* Slow-drifting gradient orbs behind auth screens. Frozen automatically by the
+   existing prefers-reduced-motion block above (animation-duration ~0). */
+.mp-aurora {
+  filter: blur(70px);
+  opacity: 0.55;
+}
+.mp-orb {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform;
+}
+.mp-orb-a {
+  width: 42vw; height: 42vw; left: -8vw; top: -10vw;
+  background: radial-gradient(circle, rgba(201, 162, 39, 0.5), transparent 65%);
+  animation: mp-drift-a 26s ease-in-out infinite alternate;
+}
+.mp-orb-b {
+  width: 50vw; height: 50vw; right: -12vw; top: 22vh;
+  background: radial-gradient(circle, rgba(94, 161, 216, 0.42), transparent 65%);
+  animation: mp-drift-b 32s ease-in-out infinite alternate;
+}
+.mp-orb-c {
+  width: 34vw; height: 34vw; left: 28vw; bottom: -14vh;
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.28), transparent 65%);
+  animation: mp-drift-c 38s ease-in-out infinite alternate;
+}
+@keyframes mp-drift-a {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(9vw, 7vh, 0) scale(1.15); }
+}
+@keyframes mp-drift-b {
+  from { transform: translate3d(0, 0, 0) scale(1.05); }
+  to { transform: translate3d(-11vw, -6vh, 0) scale(0.92); }
+}
+@keyframes mp-drift-c {
+  from { transform: translate3d(0, 0, 0) scale(0.95); }
+  to { transform: translate3d(6vw, -8vh, 0) scale(1.2); }
+}
+
+/* Soft glow behind premium cards/charts. */
+.shadow-glow {
+  box-shadow:
+    0 0 0 1px rgba(201, 162, 39, 0.08),
+    0 18px 50px -22px rgba(6, 11, 22, 0.9),
+    0 2px 18px -6px rgba(201, 162, 39, 0.16);
+}
+
+/* Page entrance: gentle rise. Applied via .mp-page on routed sections. */
+.mp-page {
+  animation: mp-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes mp-rise {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* Animated gold gradient text for hero headings. */
+.mp-gradient-text {
+  background: linear-gradient(100deg, #f6f8fb 12%, #e6c968 42%, #d9b545 58%, #f6f8fb 88%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: mp-shine 7s linear infinite;
+}
+@keyframes mp-shine {
+  to { background-position: 200% center; }
+}
+
+/* --------------------------------------------------------------------------
+   MarketPulse visual system — shared product chrome and page primitives.
+   Keep the palette restrained: deep ink surfaces, cool slate borders, one
+   metallic accent and a small amount of cyan for live/data states.
+   -------------------------------------------------------------------------- */
+:root {
+  color-scheme: dark;
+  --mp-bg: #070c16;
+  --mp-panel: #0d1524;
+  --mp-panel-raised: #111c2e;
+  --mp-border: rgba(148, 163, 184, 0.14);
+  --mp-border-strong: rgba(148, 163, 184, 0.23);
+  --mp-muted: #8d9bb0;
+  --mp-gold: #d2b15b;
+  --mp-cyan: #72c6df;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 80% -15%, rgba(40, 78, 112, 0.14), transparent 38%),
+    var(--mp-bg);
+}
+
+.mp-sidebar {
+  z-index: 30;
+  background: linear-gradient(180deg, #0b1321 0%, #090f1b 100%);
+  border-right: 1px solid var(--mp-border);
+}
+.mp-brand { border-bottom: 1px solid var(--mp-border); }
+.mp-brand-mark {
+  display: grid; width: 38px; height: 38px; place-items: center;
+  border: 1px solid rgba(210,177,91,.55); border-radius: 11px;
+  background: linear-gradient(145deg, rgba(210,177,91,.18), rgba(210,177,91,.04));
+  color: #e6cc83; font: 700 19px/1 Georgia, serif;
+  box-shadow: 0 5px 20px rgba(210,177,91,.08);
+}
+.mp-nav-group-label {
+  color: #69778c; font-size: 9px; font-weight: 700;
+  letter-spacing: .18em; text-transform: uppercase;
+}
+.mp-nav-link {
+  position: relative; min-height: 38px; color: #aab5c5;
+  transition: color .16s ease, background .16s ease, transform .16s ease;
+}
+.mp-nav-link:hover { color: #f0f3f7; background: rgba(148,163,184,.07); }
+.mp-nav-link.is-active {
+  color: #f2dfab; background: linear-gradient(90deg, rgba(210,177,91,.16), rgba(210,177,91,.045));
+  box-shadow: inset 2px 0 0 #d2b15b, inset 0 0 0 1px rgba(210,177,91,.08);
+  font-weight: 650;
+}
+.mp-nav-indicator { width: 5px; height: 5px; border-radius: 50%; background: #536177; flex: 0 0 auto; }
+.mp-nav-link.is-active .mp-nav-indicator { background: #e1c36f; box-shadow: 0 0 9px rgba(225,195,111,.65); }
+.mp-account { border-top: 1px solid var(--mp-border); background: rgba(3,8,16,.24); }
+.mp-select, .mp-signout, .mp-menu-toggle { border: 1px solid var(--mp-border-strong); background: rgba(255,255,255,.035); }
+.mp-select:focus, .mp-signout:hover, .mp-menu-toggle:hover { border-color: rgba(210,177,91,.55); background: rgba(210,177,91,.07); }
+.mp-mobile-bar { background: rgba(9,15,27,.96); border-bottom: 1px solid var(--mp-border); }
+.mp-main { min-height: 100dvh; }
+.mp-topbar {
+  min-height: 58px; display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; padding: 0 32px; border-bottom: 1px solid var(--mp-border);
+  background: rgba(7,12,22,.72); backdrop-filter: blur(16px);
+}
+.mp-topbar-kicker { color: #748198; font-size: 9px; font-weight: 700; letter-spacing: .2em; }
+.mp-topbar-divider { width: 1px; height: 15px; background: var(--mp-border-strong); }
+.mp-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #61c8a0; box-shadow: 0 0 9px rgba(97,200,160,.6); }
+.mp-live-dot--degraded { background: #e2b13c; box-shadow: 0 0 9px rgba(226,177,60,.6); }
+.mp-live-dot--offline { background: #e5484d; box-shadow: 0 0 9px rgba(229,72,77,.6); }
+.mp-content { width: 100%; max-width: 1680px; margin: 0 auto; }
+.mp-page-header { margin: 0 0 26px; padding: 0 0 21px; border-bottom: 1px solid var(--mp-border); }
+.mp-page-eyebrow { display: flex; align-items: center; gap: 9px; margin-bottom: 9px; color: #8d9bb0; font-size: 9px; font-weight: 750; letter-spacing: .2em; text-transform: uppercase; }
+.mp-page-eyebrow::before { content: ""; width: 17px; height: 1px; background: var(--mp-gold); }
+.mp-page-title { color: #f4f6fa; font-size: clamp(25px, 2.4vw, 32px); font-weight: 650; letter-spacing: -.035em; line-height: 1.15; }
+.mp-page-subtitle { max-width: 760px; margin-top: 9px; color: #96a3b6; font-size: 13px; line-height: 1.75; }
+.mp-card, .mp-surface {
+  border: 1px solid var(--mp-border); border-radius: 14px;
+  background: linear-gradient(145deg, rgba(16,26,43,.96), rgba(11,19,32,.96));
+  box-shadow: 0 12px 34px rgba(0,0,0,.12);
+}
+.mp-card { padding: 20px; }
+.mp-section-title { color: #edf1f7; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+.mp-section-caption { color: #8997aa; font-size: 11px; line-height: 1.65; }
+.mp-page :is(input, select, textarea) {
+  border-color: rgba(148,163,184,.22); background-color: #0a1322; color: #e8edf4;
+  border-radius: 9px; min-height: 39px;
+}
+.mp-page :is(input, select, textarea)::placeholder { color: #64748b; }
+.mp-page :is(input, select, textarea):focus { border-color: rgba(210,177,91,.7); outline: 2px solid rgba(210,177,91,.13); }
+.mp-page button { transition: border-color .16s ease, background .16s ease, color .16s ease, transform .16s ease; }
+.mp-page button:not(:disabled):active { transform: translateY(1px); }
+.mp-page table { border-collapse: separate; border-spacing: 0; }
+.mp-page table thead th { color: #8d9bb0; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.mp-page table tbody tr { transition: background .14s ease; }
+.mp-page table tbody tr:hover { background: rgba(148,163,184,.045); }
+.mp-page table td, .mp-page table th { border-bottom: 1px solid rgba(148,163,184,.09); }
+.mp-page a:not([class*="button"]) { text-underline-offset: 3px; }
+.mp-empty-state { border: 1px dashed rgba(148,163,184,.24); border-radius: 13px; background: rgba(13,21,36,.48); padding: 28px; text-align: center; }
+.mp-mobile-bar { position: relative; z-index: 40; }
+
+@media (max-width: 767px) {
+  .mp-topbar { min-height: 48px; padding: 0 16px; }
+  .mp-content { padding-top: 20px; }
+  .mp-sidebar { position: absolute; left: 0; right: 0; top: 56px; max-height: calc(100dvh - 56px); border-bottom: 1px solid var(--mp-border-strong); box-shadow: 0 18px 45px rgba(0,0,0,.45); }
+  .mp-brand { display: none; }
+  .mp-page-header { margin-bottom: 20px; padding-bottom: 16px; }
+  .mp-card { padding: 15px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-nav-link, .mp-page button { transition: none; }
+}
+
+.mp-connection-warning, .mp-connection-error {
+  margin-bottom: 18px; border: 1px solid; border-radius: 12px; padding: 13px 16px;
+  background: rgba(28, 35, 47, .92); color: #e8edf4;
+}
+.mp-connection-warning { border-color: rgba(218,171,75,.4); background: rgba(90,65,20,.18); }
+.mp-connection-error { border-color: rgba(235,105,105,.42); background: rgba(90,28,32,.2); }
+.mp-connection-warning p:first-child { color: #f1d18a; }
+.mp-connection-error p:first-child { color: #ffaaaa; }
+.mp-content section[class*="border"][class*="bg-navy"] {
+  border-color: var(--mp-border); border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.1);
+}
+.mp-content li[class*="border"][class*="bg-navy"] { border-radius: 11px; }
+.mp-content details > summary { color: #b8c4d5; }
+.mp-content details > summary:hover { color: #f1d18a; }
+.mp-content :is(button, a, summary) { -webkit-tap-highlight-color: transparent; }
+
+.mp-route-skeleton { min-height: 420px; padding-top: 10px; }
+.mp-skeleton-line, .mp-skeleton-panel {
+  position: relative; overflow: hidden; border: 1px solid rgba(148,163,184,.08);
+  background: rgba(148,163,184,.055); border-radius: 9px;
+}
+.mp-skeleton-line::after, .mp-skeleton-panel::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(148,163,184,.08), transparent);
+  animation: mp-skeleton-shimmer 1.5s ease-in-out infinite;
+}
+.mp-skeleton-eyebrow { width: 130px; height: 8px; margin-bottom: 17px; }
+.mp-skeleton-title { width: min(390px, 75%); height: 29px; margin-bottom: 12px; }
+.mp-skeleton-subtitle { width: min(620px, 90%); height: 12px; margin-bottom: 28px; }
+.mp-skeleton-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; margin-bottom: 16px; }
+.mp-skeleton-panel { min-height: 104px; }
+.mp-skeleton-large { min-height: 210px; }
+@keyframes mp-skeleton-shimmer { to { transform: translateX(100%); } }
+@media (max-width: 640px) { .mp-skeleton-grid { grid-template-columns: 1fr; } .mp-skeleton-panel { min-height: 76px; } }
+@media (prefers-reduced-motion: reduce) { .mp-skeleton-line::after, .mp-skeleton-panel::after { animation: none; } }
+
+/* ==========================================================================
+   v10 design system — "the wow layer".
+   Additive only: every existing class keeps its meaning. New primitives:
+   icon nav, page heroes, staggered reveals, hover-lift cards, gradient
+   hairlines, chart glazing, animated chips, and the constellation hero.
+   ========================================================================== */
+
+/* --- surfaces: hover-lift + gradient hairline ----------------------------- */
+.mp-lift {
+  transition: transform .22s cubic-bezier(.22,1,.36,1), box-shadow .22s ease, border-color .22s ease;
+}
+.mp-lift:hover {
+  transform: translateY(-3px);
+  border-color: rgba(210,177,91,.38);
+  box-shadow: 0 10px 26px -8px rgba(0,0,0,.5), 0 0 24px -10px rgba(210,177,91,.35);
+}
+.mp-hairline { position: relative; }
+.mp-hairline::before {
+  content: ""; position: absolute; inset-inline: 0; top: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(210,177,91,.55), transparent);
+}
+
+/* --- animated chips -------------------------------------------------------- */
+.mp-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid rgba(148,163,184,.2); border-radius: 999px;
+  background: rgba(148,163,184,.06);
+  padding: 3px 10px; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  color: #b9c3d3; white-space: nowrap;
+}
+.mp-chip--gold { border-color: rgba(210,177,91,.45); background: rgba(210,177,91,.1); color: #ecd494; }
+.mp-chip--ok   { border-color: rgba(97,200,160,.4); background: rgba(97,200,160,.09); color: #8fe0c2; }
+.mp-chip--warn { border-color: rgba(226,177,60,.4); background: rgba(226,177,60,.09); color: #ecc878; }
+.mp-chip--bad  { border-color: rgba(229,72,77,.4);  background: rgba(229,72,77,.09);  color: #f5a3a6; }
+.mp-chip--live::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: #61c8a0;
+  box-shadow: 0 0 8px rgba(97,200,160,.8); animation: mp-pulse 2.2s ease-in-out infinite;
+}
+@keyframes mp-pulse { 50% { opacity: .35; } }
+
+/* --- icons in nav ---------------------------------------------------------- */
+.mp-nav-link .mp-nav-icon {
+  flex: 0 0 auto; width: 17px; height: 17px; color: #6c7b92;
+  transition: color .16s ease, transform .22s cubic-bezier(.22,1,.36,1);
+}
+.mp-nav-link:hover .mp-nav-icon { color: #d5dde8; transform: scale(1.08); }
+.mp-nav-link.is-active .mp-nav-icon { color: #e1c36f; }
+.mp-nav-indicator { display: none; } /* icons replace the dot */
+
+/* --- topbar upgrade -------------------------------------------------------- */
+.mp-topbar-kicker { color: var(--mp-gold); opacity: .85; }
+.mp-breadcrumb-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  border: 1px solid rgba(148,163,184,.16); border-radius: 8px;
+  background: rgba(148,163,184,.05); padding: 4px 11px;
+  font-size: 12px; font-weight: 600; color: #e8edf4;
+}
+.mp-org-avatar {
+  display: grid; width: 26px; height: 26px; place-items: center;
+  border-radius: 8px; border: 1px solid rgba(210,177,91,.4);
+  background: linear-gradient(145deg, rgba(210,177,91,.22), rgba(210,177,91,.05));
+  color: #ecd494; font-size: 11px; font-weight: 750; letter-spacing: .02em;
+}
+
+/* --- hero ------------------------------------------------------------------ */
+.mp-hero {
+  position: relative; overflow: hidden;
+  border: 1px solid var(--mp-border); border-radius: 18px;
+  background:
+    radial-gradient(ellipse 55% 90% at 12% 0%, rgba(210,177,91,.1), transparent 55%),
+    radial-gradient(ellipse 45% 80% at 88% 10%, rgba(94,161,216,.09), transparent 60%),
+    linear-gradient(160deg, rgba(15,24,40,.9), rgba(10,17,29,.94));
+  box-shadow: 0 18px 46px -18px rgba(0,0,0,.6);
+}
+.mp-hero-canvas { position: absolute; inset: 0; opacity: .8; }
+.mp-hero-body { position: relative; z-index: 1; }
+.mp-hero-title {
+  color: #f4f6fa; font-size: clamp(24px, 2.6vw, 34px);
+  font-weight: 700; letter-spacing: -.04em; line-height: 1.12;
+}
+.mp-hero-kicker {
+  display: inline-flex; align-items: center; gap: 8px;
+  color: var(--mp-gold); font-size: 10px; font-weight: 750;
+  letter-spacing: .22em; text-transform: uppercase;
+}
+.mp-hero-kicker::before {
+  content: ""; width: 22px; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--mp-gold));
+}
+.mp-hero-underline {
+  height: 2px; width: 64px; margin-top: 12px; border-radius: 2px;
+  background: linear-gradient(90deg, #d2b15b, rgba(210,177,91,.06));
+  transform-origin: left; animation: mp-underline 1.1s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes mp-underline { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* --- stat cards ------------------------------------------------------------ */
+.mp-stat {
+  position: relative; overflow: hidden;
+  border: 1px solid var(--mp-border); border-radius: 15px;
+  background: linear-gradient(155deg, rgba(17,27,45,.92), rgba(11,19,32,.95));
+  box-shadow: 0 10px 30px rgba(0,0,0,.14);
+  padding: 16px 18px;
+}
+.mp-stat::after {
+  content: ""; position: absolute; inset-inline: 0; bottom: 0; height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(210,177,91,.5), transparent);
+  opacity: .5; transition: opacity .25s ease;
+}
+.mp-stat:hover::after { opacity: 1; }
+.mp-stat-value { font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+.mp-stat-spark { position: absolute; right: 10px; bottom: 8px; width: 96px; height: 34px; opacity: .85; }
+
+/* --- section reveal + stagger ---------------------------------------------- */
+.mp-reveal { will-change: transform, opacity; }
+
+/* --- chart glazing --------------------------------------------------------- */
+.mp-chart-glaze {
+  position: relative; border-radius: 12px;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 0%, rgba(94,161,216,.05), transparent 60%);
+}
+
+/* --- score / progress bars -------------------------------------------------- */
+.mp-meter { height: 6px; border-radius: 999px; background: rgba(148,163,184,.12); overflow: hidden; }
+.mp-meter > span {
+  display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, rgba(210,177,91,.75), #e1c36f);
+  transition: width .6s cubic-bezier(.22,1,.36,1);
+}
+.mp-meter--sky > span { background: linear-gradient(90deg, rgba(94,161,216,.75), #8cc3e8); }
+.mp-meter--ok  > span { background: linear-gradient(90deg, rgba(97,200,160,.75), #7fd8b4); }
+
+/* --- scrollbar --------------------------------------------------------------- */
+.mp-main::-webkit-scrollbar, .mp-sidebar::-webkit-scrollbar { width: 10px; height: 10px; }
+.mp-main::-webkit-scrollbar-thumb, .mp-sidebar::-webkit-scrollbar-thumb {
+  background: rgba(148,163,184,.16); border-radius: 999px;
+  border: 3px solid transparent; background-clip: content-box;
+}
+.mp-main::-webkit-scrollbar-thumb:hover, .mp-sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgba(210,177,91,.3); border: 3px solid transparent; background-clip: content-box;
+}
+
+/* --- analyst chat bubbles ---------------------------------------------------- */
+.mp-bubble-user {
+  border: 1px solid rgba(148,163,184,.18); border-radius: 14px 14px 4px 14px;
+  background: linear-gradient(145deg, rgba(94,161,216,.14), rgba(94,161,216,.05));
+}
+.mp-bubble-ai {
+  border: 1px solid rgba(210,177,91,.22); border-radius: 14px 14px 14px 4px;
+  background: linear-gradient(145deg, rgba(210,177,91,.09), rgba(11,19,32,.6));
+}
+.mp-typing-dot { width: 7px; height: 7px; border-radius: 50%; background: #e1c36f; animation: mp-typing 1.15s ease-in-out infinite; }
+.mp-typing-dot:nth-child(2) { animation-delay: .14s; }
+.mp-typing-dot:nth-child(3) { animation-delay: .28s; }
+@keyframes mp-typing { 0%, 70%, 100% { transform: translateY(0); opacity: .5; } 35% { transform: translateY(-4px); opacity: 1; } }
+
+/* --- constellation canvas ----------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .mp-lift, .mp-nav-link .mp-nav-icon { transition: none; }
+  .mp-hero-underline { animation: none; }
+  .mp-stat:hover::after { opacity: .5; }
+}
