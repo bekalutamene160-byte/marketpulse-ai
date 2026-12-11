@@ -478,9 +478,9 @@ def discover_feedback(
         # news.google.com/rss/articles/... links). The ref is a dedup key, not
         # the display URL (source_url keeps the full link), so an over-long
         # ref is stably hashed — truncation could collide two distinct URLs.
-        raw_ref = item.external_ref or hashlib.sha256(
-            (item.url or item.title).encode()
-        ).hexdigest()[:32]
+        raw_ref = (
+            item.external_ref or hashlib.sha256((item.url or item.title).encode()).hexdigest()[:32]
+        )
         payloads.append(
             FeedbackIngestItem(
                 source_name=item.source_name,

@@ -539,6 +539,7 @@ class Settings(BaseSettings):
                 ):
                     if not any(mode in value.get_secret_value() for mode in _TLS_SSLMODES):
                         violations.append(f"{name} must enforce TLS (sslmode=require or stricter)")
+
             def _configured_role(value: SecretStr | None) -> str | None:
                 if value is None:
                     return None
@@ -548,10 +549,10 @@ class Settings(BaseSettings):
                 # username. Compare the actual PostgreSQL role portion while
                 # retaining strict role checks for all other providers.
                 if (
-    username
-    and parsed.hostname
-    and parsed.hostname.endswith(".pooler.supabase.com")
-):
+                    username
+                    and parsed.hostname
+                    and parsed.hostname.endswith(".pooler.supabase.com")
+                ):
                     return username.split(".", 1)[0]
                 return username
 

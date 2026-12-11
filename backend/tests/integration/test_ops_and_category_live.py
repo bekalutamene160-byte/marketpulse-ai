@@ -145,9 +145,7 @@ class TestOpsOverviewLive:
 
 
 class TestCategorySchemaUpdateLive:
-    def test_schema_update_is_an_update_not_a_pk_violation(
-        self, migrated_schema: str
-    ) -> None:
+    def test_schema_update_is_an_update_not_a_pk_violation(self, migrated_schema: str) -> None:
         """PATCH /categories/{id} was a guaranteed 500 (UniqueViolation on
         pk_category_definitions) before the v9.8 upsert fix."""
         mgr = DatabaseSessionManager.from_dsn(migrated_schema)

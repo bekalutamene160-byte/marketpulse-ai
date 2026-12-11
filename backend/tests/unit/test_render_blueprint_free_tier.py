@@ -30,7 +30,9 @@ class TestRenderBlueprintFreeTier:
         assert len(services) == 2, f"free tier is exactly API + static frontend, found {services}"
 
     def test_no_persistent_disks(self) -> None:
-        assert "disk:" not in _RENDER, "persistent disks are a paid feature; free tier must not require them"
+        assert "disk:" not in _RENDER, (
+            "persistent disks are a paid feature; free tier must not require them"
+        )
 
     def test_worker_runs_inprocess_not_as_a_service(self) -> None:
         assert "type: worker" not in _RENDER

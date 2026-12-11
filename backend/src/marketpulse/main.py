@@ -225,9 +225,7 @@ def create_app(
                         "fallback (no request-path import to wait for)"
                     )
 
-            threading.Thread(
-                target=_preimport_llm_stack, name="llm-preimport", daemon=True
-            ).start()
+            threading.Thread(target=_preimport_llm_stack, name="llm-preimport", daemon=True).start()
         keepalive_stop = threading.Event()
         keepalive_thread: threading.Thread | None = None
         if db_manager is not None:

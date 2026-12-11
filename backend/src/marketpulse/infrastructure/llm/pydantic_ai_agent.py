@@ -1206,11 +1206,7 @@ class PydanticAIAnalyst:
             text = fence.group(1).strip()
         start = text.find("{")
         end = text.rfind("}")
-        if (
-            (start > 0 or (end != -1 and end < len(text) - 1))
-            and start != -1
-            and end > start
-        ):
+        if (start > 0 or (end != -1 and end < len(text) - 1)) and start != -1 and end > start:
             text = text[start : end + 1]
         return text
 

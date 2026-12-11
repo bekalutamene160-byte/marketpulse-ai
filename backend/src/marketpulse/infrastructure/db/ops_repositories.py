@@ -32,7 +32,6 @@ from marketpulse.infrastructure.db.models.workflow_run import WorkflowRunORM
 _STALE_AFTER_HOURS = 48
 
 
-
 def _as_aware(value: datetime | None) -> datetime | None:
     """v9.8 hotfix (same class as the overview.py fix): TIMESTAMP WITHOUT TIME
     ZONE columns come back NAIVE while the injected clock is UTC-aware — the
@@ -82,8 +81,7 @@ class SqlAlchemyOpsReader:
         stale = sum(
             1
             for row in sources
-            if row.last_sync_ok_at is None
-            or _as_aware(row.last_sync_ok_at) < stale_cutoff
+            if row.last_sync_ok_at is None or _as_aware(row.last_sync_ok_at) < stale_cutoff
         )
         due_sources = sum(
             1
@@ -100,9 +98,7 @@ class SqlAlchemyOpsReader:
                 owner=lease.owner,
                 lease_until=lease.lease_until,
                 fresh=(
-                    _as_aware(lease.lease_until) > now
-                    if lease.lease_until is not None
-                    else False
+                    _as_aware(lease.lease_until) > now if lease.lease_until is not None else False
                 ),
             )
             for lease in leases
