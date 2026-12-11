@@ -113,7 +113,8 @@ export interface WorkspaceCreated {
  * (e.g. https://marketpulse-api.onrender.com); empty by default, which keeps
  * local dev on the Vite proxy with relative paths exactly as before.
  */
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const viteEnv = import.meta.env as { readonly VITE_API_BASE_URL?: string };
+const API_BASE = (viteEnv.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 export class ApiError extends Error {
   readonly code: string;

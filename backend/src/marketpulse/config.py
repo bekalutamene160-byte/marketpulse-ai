@@ -547,7 +547,11 @@ class Settings(BaseSettings):
                 # Supabase Supavisor requires role.project-ref as the login
                 # username. Compare the actual PostgreSQL role portion while
                 # retaining strict role checks for all other providers.
-                if username and parsed.hostname and parsed.hostname.endswith(".pooler.supabase.com"):
+                if (
+    username
+    and parsed.hostname
+    and parsed.hostname.endswith(".pooler.supabase.com")
+):
                     return username.split(".", 1)[0]
                 return username
 
