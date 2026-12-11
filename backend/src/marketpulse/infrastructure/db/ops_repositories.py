@@ -42,6 +42,27 @@ def _as_aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=UTC)
 
 
+def _is_stale(value: datetime | None, stale_cutoff: datetime) -> bool:
+    """A source is stale when it never synced or its last good sync is too old.
+
+    None (never synced) is stale by definition; naive timestamps are UTC by
+    this codebase's write convention (_as_aware)."""
+    aware = _as_aware(value)
+    return aware is None or aware < stale_cutoff
+
+
+def _is_due(value: datetime | None, now: datetime) -> bool:
+    """A source is due when its next sync time exists and has passed."""
+    aware = _as_aware(value)
+    return aware is not None and aware <= now
+
+
+def _is_fresh(value: datetime | None, now: datetime) -> bool:
+    """A scheduler lease is fresh only while its expiry is still in the future."""
+    aware = _as_aware(value)
+    return aware is not None and aware > now
+
+
 class SqlAlchemyOpsReader:
     """The §13.9 platform-health snapshot (read-only)."""
 
@@ -78,17 +99,9 @@ class SqlAlchemyOpsReader:
         never_synced = sum(1 for row in sources if row.last_sync_ok_at is None)
         failing = sum(1 for row in sources if row.sync_failure_streak > 0)
         stale_cutoff = now - timedelta(hours=_STALE_AFTER_HOURS)
-        stale = sum(
-            1
-            for row in sources
-            if row.last_sync_ok_at is None or _as_aware(row.last_sync_ok_at) < stale_cutoff
-        )
+        stale = sum(1 for row in sources if _is_stale(row.last_sync_ok_at, stale_cutoff))
         due_sources = sum(
-            1
-            for row in sources
-            if row.next_sync_at is not None
-            and _as_aware(row.next_sync_at) <= now
-            and row.status == "approved"
+            1 for row in sources if _is_due(row.next_sync_at, now) and row.status == "approved"
         )
 
         leases = self._session.execute(select(SchedulerLeaseORM)).scalars().all()
@@ -97,9 +110,7 @@ class SqlAlchemyOpsReader:
                 name=lease.name,
                 owner=lease.owner,
                 lease_until=lease.lease_until,
-                fresh=(
-                    _as_aware(lease.lease_until) > now if lease.lease_until is not None else False
-                ),
+                fresh=_is_fresh(lease.lease_until, now),
             )
             for lease in leases
         )

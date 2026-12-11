@@ -26,7 +26,11 @@ import dataclasses
 import logging
 import re
 
-from marketpulse.application.ports.analyst import AgentTurnRequest, AgentTurnResult
+from marketpulse.application.ports.analyst import (
+    AgentTurnRequest,
+    AgentTurnResult,
+    AnalystAgent,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,7 +79,10 @@ class HybridAnalyst:
 
     agent_kind = "hybrid"
 
-    def __init__(self, deterministic: object, llm: object) -> None:
+    # Typed against the internal AnalystAgent protocol (both capabilities
+    # implement it) instead of ``object``: the turn path then returns real
+    # AgentTurnResult values, not Any, and the attr-defined ignores go away.
+    def __init__(self, deterministic: AnalystAgent, llm: AnalystAgent) -> None:
         self._deterministic = deterministic
         self._llm = llm
 
@@ -83,7 +90,7 @@ class HybridAnalyst:
         # The deterministic router is cheap (keyword match + tool calls, zero
         # tokens). Run it once up front: it either serves the fast path or
         # stands by as the LLM's safety net.
-        standby = await self._deterministic.answer(request)  # type: ignore[attr-defined]
+        standby = await self._deterministic.answer(request)
 
         if standby.status == "succeeded" and _is_lookup_shaped(request.question):
             note = "answered by the deterministic capability (lookup fast path)"
@@ -93,7 +100,7 @@ class HybridAnalyst:
         # Reasoning task (or the router could not answer it): the LLM
         # capability owns the turn.
         try:
-            return await self._llm.answer(request)  # type: ignore[attr-defined]
+            return await self._llm.answer(request)
         except Exception as error:  # noqa: BLE001 - the deterministic net catches provider failure
             # v9.8: the fallback must be VISIBLE. A silent swallow made LLM
             # misconfiguration indistinguishable from "the model chose the

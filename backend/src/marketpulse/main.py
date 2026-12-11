@@ -70,10 +70,7 @@ def _run_boot_migrations(settings: Settings) -> None:
     root = Path(__file__).resolve().parents[2]
     cfg = Config(str(root / "alembic.ini"))
     cfg.set_main_option("script_location", str(root / "migrations"))
-    # ConfigParser treats percent signs as interpolation markers; database URLs
-    # commonly contain URL-encoded credentials (%40, %25, etc.). Escape them
-    # for ConfigParser so Alembic receives the original URL unchanged.
-    cfg.set_main_option("sqlalchemy.url", dsn.replace("%", "%%"))
+    cfg.set_main_option("sqlalchemy.url", dsn)
     command.upgrade(cfg, "head")
 
 

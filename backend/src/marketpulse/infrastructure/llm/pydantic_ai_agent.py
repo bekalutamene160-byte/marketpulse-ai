@@ -25,9 +25,12 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+if TYPE_CHECKING:
+    from pydantic_ai.output import PromptedOutput
 
 from marketpulse.application.ports.analyst import (
     AgentTurnRequest,
@@ -934,6 +937,11 @@ class PydanticAIAnalyst:
                 from pydantic_ai import Agent, UsageLimits
 
                 model = self._resolve_model(pydantic_ai)
+                # Native (type) mode vs prompted mode are both valid Agent
+                # output specs (pydantic-ai OutputSpec covers both shapes).
+                output_spec: (
+                    PromptedOutput[_StructuredAnalystAnswer] | type[_StructuredAnalystAnswer]
+                )
                 if prompted_output:
                     from pydantic_ai.output import PromptedOutput
 

@@ -14,6 +14,11 @@ Google News evidence (and vice versa).
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from marketpulse.infrastructure.discovery.scraper import PageSnapshot
+
 import concurrent.futures
 import dataclasses
 import re
@@ -414,7 +419,10 @@ def _scrape_top_pages(
     # re-added their full timeouts after the deadline had already fired.
     pool = ThreadPoolExecutor(max_workers=min(len(to_scrape), 6))
     future_to_item = {pool.submit(fetcher, item.url): item for item in to_scrape if item.url}
-    snapshot_by_id = {}
+    # Outcomes: the fetched PageSnapshot, or the exception that replaced it
+    # (wall-budget TimeoutError / any per-page failure). Typed explicitly so
+    # the consumer branches below type-check on their real shapes.
+    snapshot_by_id: dict[int, Exception | PageSnapshot] = {}
     try:
         # even parallel fetches are bounded — a page that hangs past the
         # scrape budget is skipped (item keeps its snippet; the run keeps moving)
