@@ -54,7 +54,7 @@ def _migration_url() -> tuple[str | None, str | None]:
 
 _url, _config_error = _migration_url()
 if _url is not None:
-    config.set_main_option("sqlalchemy.url", _url)
+    config.set_main_option("sqlalchemy.url", _url.replace("%", "%%"))
 
 # The single source of truth for the schema. Autogenerate compares against this.
 target_metadata = Base.metadata

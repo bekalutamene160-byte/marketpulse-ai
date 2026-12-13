@@ -81,11 +81,18 @@ def test_env_file_forensics_ok_without_urls(tmp_path: Path) -> None:
 
 
 def _test_settings() -> Settings:
+    # Hermetic on purpose: EVERY url-bearing field is passed explicitly, so
+    # ambient MP_* variables (the CI backend job exports MP_DATABASE_URL and
+    # MP_DATABASE_DIRECT_URL for the integration steps) cannot leak into
+    # Settings via os.environ and flip a "missing URL" check to "ok".
     return Settings(
         _env_file=None,
         environment="test",
         log_level="WARNING",
         database_url=None,
+        database_direct_url=None,
+        database_provision_url=None,
+        database_webhook_url=None,
         redis_url=None,
     )
 

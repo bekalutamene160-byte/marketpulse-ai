@@ -156,6 +156,12 @@ test("the LIVE_DEMO_GUIDE walkthrough, replayed end to end", async ({ page, requ
 
   // --- the owner's product feed: CSV import (upload → map → preview → commit)
   await page.getByRole("link", { name: "Import" }).click();
+  // Wait for the DESTINATION page before resolving any locator: the SPA
+  // navigation is async, and getByLabel("Source") would otherwise match the
+  // PREVIOUS page's "AI summary — Sources" region (substring label match)
+  // while /import is still mounting — a race that fails instantly, not with
+  // a timeout. The Import page's own h1 is the arrival marker.
+  await expect(page.getByRole("heading", { name: "Import CSV", level: 1 })).toBeVisible();
   await page.getByLabel("Source").selectOption({ label: `${SOURCE_NAME} (api)` });
   await page
     .getByLabel("Category (defines the attribute fields)")
@@ -251,7 +257,10 @@ test("the LIVE_DEMO_GUIDE walkthrough, replayed end to end", async ({ page, requ
   await page.getByRole("link", { name: "Catalogue" }).click();
   await categoryFilter.selectOption({ label: CATEGORY_NAME });
   await expect(page.getByRole("link", { name: "NexaBook Pro 15" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "999.00 USD" })).toBeVisible();
+  // v10 UI formats prices with the currency CODE first ("USD 999.00"); the
+  // alert/evidence strings above stay "999.00 USD" because the BACKEND
+  // composes them. Assert each in the format its own layer renders.
+  await expect(page.getByRole("cell", { name: "USD 999.00" })).toBeVisible();
 
   // --- the Monitoring "System status" panel answers with real checks --------
   await page.getByRole("link", { name: "Monitoring" }).click();

@@ -269,7 +269,12 @@ class _BrokerSender:
         actor = dramatiq.get_broker().get_actor("process_workflow")
         kwargs = {"run_id": payload["run_id"], "organization_id": payload["organization_id"]}
         if delay_seconds > 0:
-            actor.send_with_options(delay=int(delay_seconds * 1000), **kwargs)
+            # dramatiq 2.x: send_with_options takes the ACTOR kwargs explicitly
+            # via kwargs=... — bare keyword arguments land in message OPTIONS
+            # instead, so the actor received no run_id/organization_id and the
+            # delayed retry deliveries all died with TypeError (caught by the
+            # e2e walkthrough as dead-lettered empty-kwargs messages).
+            actor.send_with_options(delay=int(delay_seconds * 1000), kwargs=kwargs)
         else:
             actor.send(**kwargs)
 
@@ -347,6 +352,16 @@ if not MP_THREAD_MODE:
             _schedule_next_dispatch()
         except Exception:  # pragma: no cover - broker unreachable at boot is fatal anyway
             logger.warning("could not kick the outbox dispatcher at startup", exc_info=True)
+
+    # v10.0.1: the broker branch MUST fill the sender port in — thread mode does
+    # (below), and the declaration at module top is annotation-only. Without
+    # this assignment the first dispatch_outbox pass crashed with
+    # NameError: _sender, and because the actor carries max_retries=0 the
+    # self-rescheduling loop died after ONE pass: every workflow.enqueue
+    # outbox event stayed pending forever (dispatch_attempts=0) and no
+    # workflow run was ever processed. The e2e walkthrough caught it; the
+    # gate had simply never run on this codebase before.
+    _sender = _BrokerSender()
 
     def main() -> None:  # pragma: no cover - exercised by the entrypoint below
         """Broker mode under `python -m marketpulse.worker.app`: hand off to dramatiq.

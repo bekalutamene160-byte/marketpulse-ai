@@ -8,13 +8,15 @@
  *
  * v10 design system: every navigation item carries an inline SVG icon, the
  * active route glows, the topbar shows a breadcrumb chip + org avatar, and
- * routed pages cross-fade (AnimatePresence) instead of popping.
+ * routed pages fade in (motion) instead of popping. v10.1: the entrance fade
+ * is a plain keyed motion.div — see the render comment for why the
+ * AnimatePresence cross-fade had to go.
  */
 
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Suspense } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { PageFallback } from "./PageFallback";
 import { ConnectionBanner } from "./ConnectionBanner";
 import {
@@ -321,20 +323,22 @@ export function AppShell() {
         <div className="mp-content mp-page px-4 py-6 md:px-8 md:py-8">
           <ConnectionBanner />
           <Suspense fallback={<PageFallback />}>
-            {/* v10: routed pages cross-fade; the pathname key gives every page
-                its entrance animation. Exit is quick (140 ms) so navigation
-                still feels instant while no longer popping. */}
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={location.pathname}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16, ease: "easeOut" }}
-              >
-                <Outlet />
-              </motion.div>
-            </AnimatePresence>
+            {/* v10.1: every routed page still gets its entrance animation via
+                the pathname key. AnimatePresence mode="wait" is GONE on
+                purpose: with lazy routes + react-query settling mid-enter it
+                mounted the page a second time ~100 ms after the first paint,
+                silently wiping form text the visitor had already typed (the
+                e2e walkthrough caught it as a stuck-disabled Connect button).
+                The old exit fade only ever covered 140 ms of an instant DOM
+                swap; the entrance fade alone reads the same to the eye. */}
+            <motion.div
+              key={location.pathname}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: "easeOut" }}
+            >
+              <Outlet />
+            </motion.div>
           </Suspense>
         </div>
       </main>
