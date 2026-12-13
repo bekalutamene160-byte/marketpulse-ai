@@ -168,7 +168,7 @@ jobs:
         run: nohup uv run uvicorn nexatech_store.main:app --host 127.0.0.1 --port 8901 > /tmp/store.log 2>&1 &
       - name: Start frontend (Vite dev server :5173)
         working-directory: frontend
-        run: nohup npm run dev > /tmp/vite.log 2>&1 &
+        run: nohup npm run dev -- --host 127.0.0.1 > /tmp/vite.log 2>&1 &
       - name: Wait for API, store and frontend to answer
         run: |
           for url in \
