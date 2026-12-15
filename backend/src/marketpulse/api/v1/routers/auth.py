@@ -24,6 +24,7 @@ foreign-key check of another transaction until it commits):
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Request, Response, status
 
@@ -229,13 +230,21 @@ def _set_session_cookies(response: Response, tokens: SessionTokens, settings: Se
     """Set the session + CSRF cookies with the production-safe flag set."""
     max_age = int(timedelta(hours=settings.session_lifetime_hours).total_seconds())
     secure = settings.environment in ("staging", "production")
+    # onrender.com is a Public Suffix List entry, so the Render static site and
+    # the Render API are CROSS-SITE for cookie purposes even though both sit
+    # under *.onrender.com. Cross-site subresource requests only carry (and can
+    # only STORE) cookies marked SameSite=None; Secure - SameSite=Lax cookies are
+    # silently dropped, which would make register/login "succeed" while /auth/me
+    # stays 401 forever. Local keeps Lax: SameSite=None without Secure is rejected
+    # by browsers, and the Vite dev proxy makes local requests same-origin anyway.
+    samesite: Literal["lax", "none"] = "none" if secure else "lax"
     response.set_cookie(
         SESSION_COOKIE,
         tokens.session_token,
         max_age=max_age,
         path="/",
         httponly=True,
-        samesite="lax",
+        samesite=samesite,
         secure=secure,
     )
     response.set_cookie(
@@ -244,6 +253,6 @@ def _set_session_cookies(response: Response, tokens: SessionTokens, settings: Se
         max_age=max_age,
         path="/",
         httponly=False,  # the SPA must read it to echo the X-CSRF-Token header
-        samesite="lax",
+        samesite=samesite,
         secure=secure,
     )

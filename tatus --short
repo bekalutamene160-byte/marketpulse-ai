@@ -1,0 +1,13 @@
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/.gitignore b/.gitignore[m
+[1mindex c4ad65b..ecd92fa 100644[m
+[1m--- a/.gitignore[m
+[1m+++ b/.gitignore[m
+[36m@@ -38,3 +38,7 @@[m [mdist/[m
+ .DS_Store[m
+ Thumbs.db[m
+ tsconfig.tsbuildinfo[m
+[32m+[m
+[32m+[m[32m# MarketPulse local secrets[m
+[32m+[m[32mbackend/.env[m
+[32m+[m[32mmarketpulse-render-values.private.txt[m

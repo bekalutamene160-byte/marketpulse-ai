@@ -91,9 +91,9 @@ def create_app(
     narrow webhook-lookup manager for signed deliveries. Local/test may fall back
     to the direct URL for backward-compatible development; staging/production
     require the two separate runtime-role URLs. The tenant resolver is
-    session-backed when a database exists; dev header only where the flag allows
-    it), the rate limiter, the system clock, and evidence storage (local filesystem
-    under ``settings.evidence_dir``).
+    session-backed when a database exists (dev header only where the flag
+    allows it); then the rate limiter, the system clock, and evidence storage
+    (local filesystem under ``settings.evidence_dir``).
     """
     settings = settings or get_settings()
     if settings.auto_migrate:
@@ -349,7 +349,6 @@ def create_app(
     # can assert "is real authentication actually wired?" instead of inferring it
     # from 401s (the v6 incident was exactly such an inference problem).
     app.state.tenant_resolver = tenant_resolver
-    app.state.tenant_resolver = tenant_resolver
     app.state.clock = clock
     app.state.auth_rate_limiter = rate_limiter
     app.state.analyst_rate_limiter = analyst_rate_limiter
@@ -363,6 +362,13 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["*"],
         expose_headers=[REQUEST_ID_HEADER],
+        # The production SPA and the API are DIFFERENT origins and apiFetch sends
+        # credentials: "include" on every call (cookie session transport). Without
+        # allow_credentials the middleware never emits Access-Control-Allow-Credentials,
+        # and browsers discard every such response - the app shows
+        # "Could not reach the API" while the backend is perfectly healthy.
+        # (The wildcard-origin shortcut stays refused by the Settings validator.)
+        allow_credentials=True,
     )
     app.add_middleware(RequestContextMiddleware)
 

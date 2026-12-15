@@ -38,3 +38,7 @@ dist/
 .DS_Store
 Thumbs.db
 tsconfig.tsbuildinfo
+
+# MarketPulse local secrets
+backend/.env
+marketpulse-render-values.private.txt
