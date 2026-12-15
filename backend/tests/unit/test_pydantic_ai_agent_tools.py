@@ -234,3 +234,32 @@ def test_final_answer_model_exposes_strict_pydantic_schema() -> None:
         pass  # noqa: S110
     else:
         raise AssertionError("abstained answers must include an abstention reason")
+
+
+def test_small_talk_is_a_valid_abstention_reason() -> None:
+    """v10.2: greetings are honest abstentions (no citations exist to give)."""
+    from marketpulse.infrastructure.llm.pydantic_ai_agent import _StructuredAnalystAnswer
+
+    answer = _StructuredAnalystAnswer.model_validate(
+        {
+            "answer": "Hi! I am the MarketPulse AI analyst.",
+            "status": "abstained",
+            "abstention": "small_talk",
+            "citations": [],
+            "confidence": None,
+            "limitations": "",
+        }
+    )
+    assert answer.abstention == "small_talk"
+
+
+def test_system_prompt_routes_greetings_to_the_small_talk_abstention() -> None:
+    """v10.2 regression (the live-deploy "hello" bug): the prompt used to order
+    the model to answer greetings with 'status succeeded and NO citations' —
+    which the grounding validator unconditionally rejects. The model obeyed the
+    prompt, the validator killed the turn twice, and the user saw an
+    error-looking refusal instead of a hello back. The contract must AGREE."""
+    from marketpulse.infrastructure.llm.pydantic_ai_agent import SYSTEM_PROMPT
+
+    assert 'abstention "small_talk"' in SYSTEM_PROMPT
+    assert "succeeded and no citations" not in SYSTEM_PROMPT

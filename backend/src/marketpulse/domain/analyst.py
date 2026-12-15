@@ -118,6 +118,10 @@ class AbstentionReason(StrEnum):
     AMBIGUOUS_QUESTION = "ambiguous_question"
     OUT_OF_SCOPE = "out_of_scope"
     BUDGET_EXCEEDED = "budget_exceeded"
+    # v10.2: greetings and identity small talk. These turns carry NO factual
+    # claims, so they must not be forced through the citation gate (which is
+    # what previously turned a plain "hello" into an error-looking refusal).
+    SMALL_TALK = "small_talk"
 
 
 @dataclass(frozen=True, slots=True)

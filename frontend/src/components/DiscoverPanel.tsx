@@ -63,6 +63,13 @@ export function DiscoverPanel({
   const [honesty, setHonesty] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [submittedQuery, setSubmittedQuery] = useState("");
+  // v10.2: honest confirmation that the reviewed previews really reached the
+  // workspace (the owner reported "searched but nothing saved" — the old panel
+  // silently cleared its previews after saving, leaving no visible trace).
+  const [savedCount, setSavedCount] = useState<number | null>(null);
+  // Customer Voice's save needs a category scope; Trends saves unscoped.
+  const scopeRequired = kind !== "trends";
+  const scopeMissing = scopeRequired && !discoverScope;
   // v9: saved searches (client-side, per kind) — re-run a tracked topic with
   // one click, the way commercial monitoring tools pin their tracked queries.
   const SAVED_KEY = `marketpulse-saved-searches-${kind}`;
@@ -86,6 +93,7 @@ export function DiscoverPanel({
     if (trimmed.length < 2 || busy) return;
     setBusy(true);
     setError(null);
+    setSavedCount(null);
     setSubmittedQuery(trimmed);
     setHasSearched(false);
     try {
@@ -112,14 +120,16 @@ export function DiscoverPanel({
 
   async function save(): Promise<void> {
     if (payloads.length === 0) return;
-    if (kind !== "trends" && !discoverScope) {
+    if (scopeRequired && !discoverScope) {
       setError("Choose a category scope first — saved evidence must be associated with a product or a category.");
       return;
     }
     setSavingState(true);
     setError(null);
     try {
+      const count = payloads.length;
       await saveAll(payloads);
+      setSavedCount(count);
       setPayloads([]);
       setProvenance(null);
       setHasSearched(false);
@@ -207,6 +217,16 @@ export function DiscoverPanel({
 
       {error !== null && <p className="mt-3 text-sm text-red-300">{error}</p>}
 
+      {savedCount !== null && (
+        <p
+          role="status"
+          className="mt-3 rounded-lg border border-emerald-600/60 bg-emerald-600/10 p-3 text-sm text-emerald-200"
+        >
+          ✓ Saved {savedCount} result{savedCount === 1 ? "" : "s"} to your evidence library —
+          they now appear in the stored-evidence list below and survive reloads.
+        </p>
+      )}
+
       {provenance !== null && (
         <div className="mt-3 rounded-lg border border-navy-700 bg-navy-850/60 p-3 text-xs text-ink-300">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -249,7 +269,7 @@ export function DiscoverPanel({
             <button
               type="button"
               className="rounded-md border border-navy-600 px-3 py-1.5 text-xs text-ink-300 transition hover:border-rose-700 hover:text-rose-200"
-              onClick={() => { setPayloads([]); setProvenance(null); setHasSearched(false); }}
+              onClick={() => { setPayloads([]); setProvenance(null); setHasSearched(false); setSavedCount(null); }}
             >
               Clear results
             </button>
@@ -271,7 +291,7 @@ export function DiscoverPanel({
                   </li>
                 ))}
               </ul>
-              {canSave && (
+              {canSave && !scopeMissing && (
                 <button
                   type="button"
                   onClick={() => void save()}
@@ -280,6 +300,12 @@ export function DiscoverPanel({
                 >
                   {savingState ? "Saving…" : `Save ${String(payloads.length)} reviewed result${payloads.length === 1 ? "" : "s"}`}
                 </button>
+              )}
+              {canSave && scopeMissing && (
+                <p className="mt-3 rounded-lg border border-dashed border-navy-700 px-4 py-2.5 text-xs text-ink-400">
+                  Saving is scoped: pick a category above first (Customer Voice stores evidence per
+                  category), then save the previews you reviewed.
+                </p>
               )}
             </>
           ) : (

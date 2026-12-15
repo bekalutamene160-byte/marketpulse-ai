@@ -1592,7 +1592,7 @@ wheels = [
 
 [[package]]
 name = "marketpulse"
-version = "10.0.0"
+version = "10.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

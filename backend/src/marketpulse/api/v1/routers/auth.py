@@ -136,8 +136,7 @@ def logout(
             csrf_token=request.headers.get(CSRF_HEADER),
             require_csrf=not via_header,
         )
-    response.delete_cookie(SESSION_COOKIE, path="/")
-    response.delete_cookie(CSRF_COOKIE, path="/")
+    _clear_session_cookies(response, settings)
 
 
 @router.get("/me", response_model=MeResponse)
@@ -253,6 +252,39 @@ def _set_session_cookies(response: Response, tokens: SessionTokens, settings: Se
         max_age=max_age,
         path="/",
         httponly=False,  # the SPA must read it to echo the X-CSRF-Token header
+        samesite=samesite,
+        secure=secure,
+    )
+
+
+def _clear_session_cookies(response: Response, settings: Settings) -> None:
+    """Delete the session + CSRF cookies with the SAME attribute set that set
+    them (v10.2 sign-out fix).
+
+    Browsers key cookie replacement on (name, domain, path), but several
+    engines refuse to delete or overwrite a cookie whose flags don't match the
+    deletion header — Chrome treats ``Secure`` cookies specially (a non-Secure
+    Set-Cookie cannot kill one), and Safari is stricter still. Login stores
+    ``SameSite=None; Secure`` in production, while a plain
+    ``delete_cookie(path="/")`` emits Starlette's default ``SameSite=lax``
+    without ``Secure`` — so in some browsers the session cookie SURVIVED the
+    logout even though the server had already destroyed the session row,
+    making sign-out look like it "did nothing". Deleting with the identical
+    flag set removes the ambiguity on every engine.
+    """
+    secure = settings.environment in ("staging", "production")
+    samesite: Literal["lax", "none"] = "none" if secure else "lax"
+    response.delete_cookie(
+        SESSION_COOKIE,
+        path="/",
+        httponly=True,
+        samesite=samesite,
+        secure=secure,
+    )
+    response.delete_cookie(
+        CSRF_COOKIE,
+        path="/",
+        httponly=False,
         samesite=samesite,
         secure=secure,
     )

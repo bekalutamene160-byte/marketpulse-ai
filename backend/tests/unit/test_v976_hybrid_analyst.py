@@ -160,3 +160,41 @@ def test_when_neither_capability_answers_the_error_still_propagates() -> None:
 
     with pytest.raises(ProviderRateLimited):
         asyncio.run(hybrid.answer(_request("What does this chart mean for my strategy?")))
+
+
+# --- v10.2: the greeting fast path -------------------------------------------------
+
+
+def test_greetings_are_answered_without_touching_either_capability() -> None:
+    """A plain greeting must get a friendly, honest abstention — never the
+    grounding-failure wall of text the live deployment showed. Zero provider
+    calls, zero tokens, zero tool calls, no fabricated citations."""
+    deterministic = _StubAgent("deterministic", _result("must not be consulted"))
+    llm = _StubAgent("pydantic_ai", _result("must not be consulted"))
+    hybrid = HybridAnalyst(deterministic, llm)
+
+    for question in ("hello", "Hello!", "hey there", "thanks", "Who are you?"):
+        result = asyncio.run(hybrid.answer(_request(question)))
+        assert result.status == "abstained", question
+        assert result.abstention == "small_talk", question
+        assert "MarketPulse AI analyst" in result.text, question
+        assert result.citations == () and result.confidence is None, question
+        assert result.tool_calls == (), question
+    assert deterministic.calls == 0 and llm.calls == 0
+
+
+def test_greeting_shaped_but_task_bearing_questions_still_reach_the_llm() -> None:
+    """'hello, compare my competitors' is a comparison task with a polite
+    opening — the FULL-match greeting regex must not swallow it."""
+    deterministic = _StubAgent(
+        "deterministic", _result("A bare competitor list that is NOT the asked comparison.")
+    )
+    llm = _StubAgent("pydantic_ai", _result("Reasoned comparison with citations."))
+    hybrid = HybridAnalyst(deterministic, llm)
+
+    result = asyncio.run(
+        hybrid.answer(_request("hello, compare my competitors' prices and explain the gap"))
+    )
+
+    assert result.text == "Reasoned comparison with citations."
+    assert llm.calls == 1

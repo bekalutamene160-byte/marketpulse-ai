@@ -93,7 +93,14 @@ class _StructuredAnalystAnswer(BaseModel):
         description="Use succeeded only when factual claims have supporting citations.",
     )
     abstention: (
-        Literal["no_evidence", "ambiguous_question", "out_of_scope", "budget_exceeded"] | None
+        Literal[
+            "no_evidence",
+            "ambiguous_question",
+            "out_of_scope",
+            "budget_exceeded",
+            "small_talk",
+        ]
+        | None
     ) = Field(default=None, description="Required reason when status is abstained.")
     citations: list[_CitationReference] = Field(
         default_factory=list,
@@ -336,10 +343,13 @@ Rules:
   get_workspace_context or get_dashboard_overview. If several candidates could
   match, check the most likely one and say what you found and what you assumed.
 - If the message is only a greeting or small talk (hello, hi, good morning,
-  thanks), reply with ONE short friendly sentence plus one line on what you can
-  investigate. Do NOT call tools, do NOT search the web, and do NOT abstain —
-  answer with status succeeded and no citations. Searching for "hello" is
-  unprofessional; so is refusing to say hello back.
+  thanks), reply with status "abstained" and abstention "small_talk": call NO
+  tools, return NO citations, and set confidence to null. Write ONE short
+  friendly sentence plus one line on what you can investigate. Searching for
+  "hello" is unprofessional; so is refusing to say hello back. NEVER label a
+  workspace, data, or product question as small_talk — those need tools and
+  citations (the validator rejects citation-free "succeeded" answers, so a
+  greeting-style answer with status "succeeded" would fail the turn).
 - For product questions, search the catalogue first and use the returned exact product
   ID for history or price comparisons. Never guess IDs or product matches.
 - For overall competitive-set questions, use list_competitors. For a named

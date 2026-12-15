@@ -31,6 +31,7 @@ from marketpulse.application.ports.analyst import (
     AgentTurnResult,
     AnalystAgent,
 )
+from marketpulse.domain.analyst import AbstentionReason
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,6 +64,38 @@ _LOOKUP_INTENT = re.compile(
 #: usually carry context the keyword router cannot see.
 _MAX_FAST_PATH_CHARS = 160
 
+#: v10.2: greetings and identity small talk NEVER reach the LLM. The live
+#: deployment exposed the failure mode: the old system prompt told the model to
+#: answer "hello" with status succeeded and NO citations, while the grounding
+#: validator rejects every citation-free succeeded answer — so a plain "hello"
+#: failed twice as a grounding violation and surfaced as an error-looking wall
+#: of text. A greeting carries no factual claims: answer it here, instantly,
+#: with zero tokens, BEFORE either capability is consulted. The FULL-match
+#: pattern is deliberate: "hello, compare my competitors" still routes to the
+#: LLM because the task part is the real question.
+_GREETING = re.compile(
+    r"^(?:hi+|hello+|hey+|yo|greetings?|good\s*(?:morning|afternoon|evening)|"
+    r"thanks?|thank\s*you|thx|ty|how\s+are\s+you|what'?s\s+up|sup|"
+    r"who\s+are\s+you(?:r\s+name)?|what\s+can\s+you\s+do|what\s+is\s+your\s+name)"
+    r"[\s!,.!?…]*"
+    r"(?:\b(?:there|folks|everyone|guys|all)\b)?"
+    r"[\s!,.!?…]*$",
+    re.IGNORECASE,
+)
+
+_GREETING_REPLY = (
+    "Hi! I am the MarketPulse AI analyst. I answer questions about YOUR workspace "
+    "with cited evidence — catalogue and price history, competitors, customer "
+    "voice themes, global trends, opportunities, sources, monitoring, and saved "
+    "reports. Try: \u201cWhich competitors are registered?\u201d or \u201cSummarize my "
+    "customer feedback themes\u201d."
+)
+
+
+def _is_small_talk(question: str) -> bool:
+    """True when the question is ONLY a greeting / identity turn (no task)."""
+    return _GREETING.match(question.strip()) is not None
+
 
 def _is_lookup_shaped(question: str) -> bool:
     """True when the question reads as a retrieval, not a reasoning task."""
@@ -87,6 +120,18 @@ class HybridAnalyst:
         self._llm = llm
 
     async def answer(self, request: AgentTurnRequest) -> AgentTurnResult:
+        # v10.2 greeting fast path (see _GREETING): an honest abstention with
+        # no fabricated citations, zero tokens, and no provider dependency.
+        if _is_small_talk(request.question):
+            return AgentTurnResult(
+                text=_GREETING_REPLY,
+                status="abstained",
+                abstention=AbstentionReason.SMALL_TALK.value,
+                citations=(),
+                confidence=None,
+                tool_calls=(),
+                limitations="answered by the deterministic capability (greeting fast path)",
+            )
         # The deterministic router is cheap (keyword match + tool calls, zero
         # tokens). Run it once up front: it either serves the fast path or
         # stands by as the LLM's safety net.

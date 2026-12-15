@@ -337,6 +337,43 @@ def test_logout_requires_the_csrf_token(monkeypatch) -> None:
     assert store.all_rows() == []
 
 
+def test_logout_deletion_cookies_mirroring_the_setting_flags() -> None:
+    """v10.2 sign-out regression (observed on the live Render deployment): the
+    DELETION Set-Cookie must carry the same flag set as the SETTING header.
+    Login stores SameSite=None; Secure in staging/production, while a plain
+    delete emitted SameSite=lax without Secure — and Chrome/Safari refuse to
+    delete a Secure cookie with a flag-mismatched header, so the session
+    cookie survived sign-out in those browsers even though the server had
+    already destroyed the session row."""
+    from typing import Any, cast
+
+    from fastapi import Response
+
+    from marketpulse.api.v1.routers.auth import _clear_session_cookies
+    from marketpulse.core.cookies import CSRF_COOKIE, SESSION_COOKIE
+
+    for environment, expected_samesite, expect_secure in (
+        ("staging", "SameSite=None", True),
+        ("local", "SameSite=lax", False),
+    ):
+        response = Response()
+        _clear_session_cookies(response, cast(Any, SimpleNamespace(environment=environment)))
+        deletions = [
+            raw.decode("ascii") for key, raw in response.raw_headers if key == b"set-cookie"
+        ]
+        assert len(deletions) == 2, environment
+        session_del = next(c for c in deletions if c.startswith(f"{SESSION_COOKIE}="))
+        csrf_del = next(c for c in deletions if c.startswith(f"{CSRF_COOKIE}="))
+        for cookie in (session_del, csrf_del):
+            # Starlette serializes the samesite value verbatim ("none"/"lax");
+            # cookie attributes are case-insensitive per RFC 6265.
+            assert expected_samesite.lower() in cookie.lower(), (environment, cookie)
+            assert "Max-Age=0" in cookie, (environment, cookie)
+            assert ("Secure" in cookie) is expect_secure, (environment, cookie)
+        assert "HttpOnly" in session_del, environment
+        assert "HttpOnly" not in csrf_del, environment
+
+
 def test_switch_organization_requires_csrf_and_membership(monkeypatch) -> None:
     client, _, creds, memberships, orgs_repo = auth_app(monkeypatch)
     org_a, org_b = uuid.uuid4(), uuid.uuid4()
