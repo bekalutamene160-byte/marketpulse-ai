@@ -257,24 +257,18 @@ class TestGroqModelResolution:
         )
 
     def test_groq_base_url_is_used(self) -> None:
-        import pydantic_ai
-
-        model = self._agent("https://api.groq.com/openai/v1")._resolve_model(pydantic_ai)
+        model = self._agent("https://api.groq.com/openai/v1")._resolve_model("openai/gpt-oss-120b")
         provider = getattr(model, "provider", None)
         assert provider is not None
         assert str(getattr(provider, "base_url", "")).startswith("https://api.groq.com/openai/v1")
 
     def test_without_base_url_defaults_to_openai(self) -> None:
-        import pydantic_ai
-
-        model = self._agent(None)._resolve_model(pydantic_ai)
+        model = self._agent(None)._resolve_model("openai/gpt-oss-120b")
         provider = getattr(model, "provider", None)
         assert provider is not None
         assert "api.openai.com" in str(getattr(provider, "base_url", ""))
 
     def test_unknown_provider_is_rejected(self) -> None:
-        import pydantic_ai
-
         from marketpulse.infrastructure.llm.pydantic_ai_agent import PydanticAIAnalyst
 
         with pytest.raises(RuntimeError, match="no PydanticAI model"):
@@ -282,7 +276,7 @@ class TestGroqModelResolution:
                 gateway=object(),  # type: ignore[arg-type]
                 provider_name="bogus",
                 model_name="x",
-            )._resolve_model(pydantic_ai)
+            )._resolve_model("x")
 
     def test_llm_base_url_setting_is_read_from_env(self) -> None:
         from marketpulse.config import Settings

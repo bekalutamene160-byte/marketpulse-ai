@@ -536,7 +536,7 @@ class TestGroundingCheck:
         message, run = await service.ask(CTX, conversation_id=conversation.id, question="anything")
         assert run.status == RunStatus.FAILED.value
         assert run.error_code == "ANALYST_NOT_GROUNDED"
-        assert "could not produce a properly cited answer" in message.content
+        assert "I could not verify a cited answer" in message.content
         stored = runs.get(run.id, ORG)
         assert stored is not None and stored.status == "failed"
 
@@ -557,7 +557,7 @@ class TestGroundingCheck:
         conversation = service.create_conversation(CTX)
         message, run = await service.ask(CTX, conversation_id=conversation.id, question="anything")
         assert run.status == RunStatus.FAILED.value
-        assert "could not produce a properly cited answer" in message.content
+        assert "I could not verify a cited answer" in message.content
 
     async def test_retry_provider_error_is_honest_failure(self) -> None:
         class _RetryExplodes:
@@ -577,7 +577,7 @@ class TestGroundingCheck:
         message, run = await service.ask(CTX, conversation_id=conversation.id, question="anything")
         assert run.status == RunStatus.FAILED.value
         assert agent.calls == 2
-        assert "could not produce a properly cited answer" in message.content
+        assert "I could not verify a cited answer" in message.content
 
     async def test_token_usage_from_agent_is_persisted_on_the_run(self) -> None:
         """FR-075: provider token usage lands in the run record, not a hardcoded None.

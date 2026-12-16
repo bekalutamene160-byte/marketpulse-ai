@@ -11,9 +11,11 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
 import { Button, TextField } from "../../components/ui/Controls";
 import { Card, EmptyState, ErrorState, StatusBadge } from "../../components/ui/Feedback";
+import { SkeletonCards } from "../../components/ui/Advanced";
 import {
   IconActivity,
   IconAlert,
@@ -24,6 +26,15 @@ import {
   IconSparkles,
   IconTarget,
   IconUsers,
+  IconBell,
+  IconGlobe,
+  IconPulse,
+  IconReport,
+  IconScale,
+  IconShield,
+  IconTrending,
+  IconUpload,
+  IconVoice,
 } from "../../components/ui/icons";
 import {
   ChartCard,
@@ -63,6 +74,43 @@ const SEVERITY_CHIP: Record<string, string> = {
   info: "mp-chip",
 };
 
+/**
+ * v10.3: every surface of the product, one arrow-click away from the command
+ * center. Counts render ONLY when the same live endpoints already provide a
+ * real number — a tile never shows an invented figure.
+ */
+const SURFACES: {
+  to: string;
+  name: string;
+  hint: string;
+  icon: React.ReactNode;
+  countFrom: "products" | "competitors" | "sources" | "alerts" | "analystRuns" | null;
+}[] = [
+  { to: "/catalogue", name: "Catalogue", hint: "Products, categories, stock", icon: <IconBox />, countFrom: "products" },
+  { to: "/competitors", name: "Competitors", hint: "Register, discovery, coverage", icon: <IconScale />, countFrom: "competitors" },
+  { to: "/price-intelligence", name: "Price intelligence", hint: "Gaps, history, comparables", icon: <IconTrending />, countFrom: null },
+  { to: "/trends", name: "Global trends", hint: "Signals, search interest, news", icon: <IconGlobe />, countFrom: null },
+  { to: "/voice", name: "Customer voice", hint: "Feedback themes with evidence", icon: <IconVoice />, countFrom: null },
+  { to: "/opportunities", name: "Opportunities", hint: "Scored demand gaps", icon: <IconTarget />, countFrom: null },
+  { to: "/analyst", name: "AI Analyst", hint: "Ask anything with citations", icon: <IconSparkles />, countFrom: "analystRuns" },
+  { to: "/notifications", name: "Notifications", hint: "Alerts, severity, rules", icon: <IconBell />, countFrom: "alerts" },
+  { to: "/reports", name: "Reports", hint: "Saved evidence snapshots", icon: <IconReport />, countFrom: null },
+  { to: "/sources", name: "Sources", hint: "Web, API and store connectors", icon: <IconPlug />, countFrom: "sources" },
+  { to: "/monitoring", name: "Monitoring", hint: "Collection runs and health", icon: <IconActivity />, countFrom: null },
+  { to: "/imports", name: "Import", hint: "Bulk catalogue upload", icon: <IconUpload />, countFrom: null },
+  { to: "/members", name: "Members", hint: "Team, roles, access", icon: <IconUsers />, countFrom: null },
+  { to: "/status", name: "System status", hint: "Platform health checks", icon: <IconShield />, countFrom: null },
+];
+
+/** The high-frequency actions, straight from the command center. */
+const QUICK_ACTIONS = [
+  { to: "/analyst", name: "Ask the AI Analyst", hint: "Cited answers about your data", icon: <IconSparkles /> },
+  { to: "/competitors", name: "Discover competitors", hint: "Find and approve who to watch", icon: <IconScale /> },
+  { to: "/sources", name: "Connect a source", hint: "Web, API or store sync", icon: <IconPlug /> },
+  { to: "/imports", name: "Import catalogue", hint: "Bulk products from CSV", icon: <IconUpload /> },
+  { to: "/notifications", name: "Review alerts", hint: "What needs attention now", icon: <IconAlert /> },
+];
+
 export function OverviewPage() {
   const organization = useQuery({
     queryKey: ["organization"],
@@ -98,6 +146,13 @@ export function OverviewPage() {
     ([label, value]) => ({ label, value }),
   );
   const severityEntries = Object.entries(business.data?.alerts_by_severity ?? {});
+  // v10.3: live counts for the surface bento — REAL numbers from the same
+  // endpoints this page already uses; null means "no number", never a guess.
+  const metricCount = (needle: string): number | null => {
+    if (business.data === undefined) return null;
+    const metric = business.data.metrics.find((entry) => entry.key.includes(needle));
+    return metric ? metric.value : null;
+  };
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [formMessage, setFormMessage] = useState<string | null>(null);
@@ -181,13 +236,29 @@ export function OverviewPage() {
         />
       </div>
 
+      {/* v10.3: command-center quick actions — one click to the five moves
+          that matter most, every tile a real route. */}
+      <section aria-label="Quick actions" className="mt-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          {QUICK_ACTIONS.map((action) => (
+            <Link key={action.to} to={action.to} className="mp-quick-action">
+              <span className="mp-quick-action-icon">{action.icon}</span>
+              <span className="min-w-0">
+                <span className="mp-quick-action-title block">{action.name}</span>
+                <span className="mp-quick-action-hint block">{action.hint}</span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
       {/* §9.6: the business dashboard — counts, register states, freshness. */}
       <section aria-label="Business overview">
       <SectionReveal className="mt-5" delay={0.05}>
         {business.isError ? (
           <ErrorState message={messageOf(business.error)} onRetry={() => void business.refetch()} />
         ) : business.isPending ? (
-          <p role="status" className="text-sm text-ink-400">Loading your market overview…</p>
+          <SkeletonCards count={3} />
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
@@ -330,6 +401,40 @@ export function OverviewPage() {
         )}
       </SectionReveal>
       </section>
+
+      {/* v10.3: the integration bento — every surface of the product, one
+          click from the command center, with live counts where they exist. */}
+      <SectionReveal className="mt-8" delay={0.04}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-ink-50">
+            <IconPulse /> Every surface, integrated
+          </h2>
+          <span className="mp-chip">Ctrl K opens the command palette</span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+          {SURFACES.map((surface) => {
+            let count: number | null = null;
+            if (surface.countFrom === "products") count = metricCount("product");
+            else if (surface.countFrom === "competitors") count = metricCount("competitor");
+            else if (surface.countFrom === "sources") count = ops.data?.sources_total ?? null;
+            else if (surface.countFrom === "alerts") count = metricCount("alert");
+            else if (surface.countFrom === "analystRuns") count = usage.data?.agent_runs_today ?? null;
+            return (
+              <Link key={surface.to} to={surface.to} className="mp-surface-tile">
+                <span className="mp-surface-arrow" aria-hidden="true">→</span>
+                <span className="flex items-center gap-2 text-ink-300" aria-hidden="true">{surface.icon}</span>
+                <span className="mp-surface-name">{surface.name}</span>
+                <span className="mp-surface-hint">{surface.hint}</span>
+                {count !== null && (
+                  <span className="mp-surface-count" aria-label={`${String(count)} records`}>
+                    {String(count)}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </div>
+      </SectionReveal>
 
       <SectionReveal className="mt-8" delay={0.08}>
         <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold text-ink-50">

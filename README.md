@@ -179,6 +179,28 @@ CI runs the full chain on every push; the e2e Playwright walkthrough
 ([`frontend/e2e/walkthrough.spec.ts`](frontend/e2e/walkthrough.spec.ts)) exercises
 register → catalogue → sources → analyst on a live boot.
 
+## Recent hardening (v10.3)
+
+- **The AI Analyst can no longer fail a turn into an error wall.** Live probes
+  against production pinned the failure taxonomy (~75% of reasoning turns on the
+  free Groq tier): HTTP 400 `tool_use_failed`, structured-output rejections, and
+  rate-limit storms — all *model-shaped*. Three fixes, all regression-tested:
+  a same-provider **model fallback chain** (configured model →
+  `llama-3.3-70b-versatile` → `llama-3.1-8b-instant`, each with the full
+  native→prompted→freeform attempt loop; a schema-invalid answer stays
+  permanent per §11.6); a **never-raise hybrid** (when neither capability can
+  answer, the turn ends in an honest, friendly `provider_unavailable`
+  abstention with next steps — never the old "temporarily unavailable" text);
+  and a **deterministic rescue** (an uncited LLM answer no longer dies as
+  `ANALYST_NOT_GROUNDED` when the deterministic router can answer with real
+  citations).
+- **Command palette (Ctrl/⌘+K)** across every surface, with toasts, shimmer
+  skeletons, delta chips and a client-side CSV export on Catalogue (with a
+  local watchlist lens), Price Intelligence, and Opportunities.
+- **Overview is now the command center**: quick-action tiles plus an
+  "every surface, integrated" bento — all 14 destinations one click away, with
+  live counts only where the same endpoints already provide real numbers.
+
 ## Recent hardening (v10.2)
 
 - **Analyst small talk fixed end-to-end.** The server prompt used to instruct the

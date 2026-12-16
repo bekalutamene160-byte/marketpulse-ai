@@ -24,9 +24,54 @@ import {
 } from "../../components/ui/Feedback";
 import { SourceLink } from "../../components/research";
 import { AISummaryCard } from "../../components/AISummaryCard";
+import { pushToast, SkeletonCards } from "../../components/ui/Advanced";
 import { StatCard } from "../../components/ui/Wow";
 import { catalogueApi, type CategoryDefinition, type CreateProductInput, type Product } from "../../lib/api";
 import { formatDateTime, formatMoney, messageOf } from "../../lib/format";
+import { downloadCsv } from "../../lib/export";
+
+/**
+ * v10.3 watchlist (the Prisync/Price2Spy staple): a lightweight, local
+ * star-list of products the owner cares about most. Deliberately
+ * localStorage-backed — it is a personal lens over the shared catalogue, not
+ * a shared record, so no API surface changes and nothing else breaks.
+ */
+const WATCHLIST_KEY = "mp-watchlist";
+
+function readWatchlist(): string[] {
+  try {
+    const raw = window.localStorage.getItem(WATCHLIST_KEY);
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function WatchlistStar({
+  productId,
+  active,
+  onToggle,
+}: {
+  productId: string;
+  active: boolean;
+  onToggle: (productId: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`mp-star ${active ? "is-active" : ""}`}
+      aria-pressed={active}
+      aria-label={active ? "Remove from watchlist" : "Add to watchlist"}
+      title={active ? "Remove from watchlist" : "Add to watchlist"}
+      onClick={() => { onToggle(productId); }}
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none" aria-hidden="true">
+        <path d="M12 3.6l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z" strokeLinejoin="round" />
+      </svg>
+    </button>
+  );
+}
 
 /** Safe text form of an attribute value (objects render as JSON, never "[object Object]"). */
 function displayValue(value: unknown): string {
@@ -365,6 +410,23 @@ export function CataloguePage() {
   const [nameFilter, setNameFilter] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
+  // v10.3 watchlist state (localStorage-backed; see WatchlistStar)
+  const [watchlist, setWatchlist] = useState<string[]>(readWatchlist);
+  const [watchlistOnly, setWatchlistOnly] = useState(false);
+
+  function toggleWatch(productId: string) {
+    setWatchlist((previous) => {
+      const next = previous.includes(productId)
+        ? previous.filter((id) => id !== productId)
+        : [...previous, productId];
+      try {
+        window.localStorage.setItem(WATCHLIST_KEY, JSON.stringify(next));
+      } catch {
+        // storage unavailable (private mode): the star still works for this visit
+      }
+      return next;
+    });
+  }
 
   const categories = useQuery({
     queryKey: ["categories"],
@@ -389,6 +451,42 @@ export function CataloguePage() {
     : productItems.filter((product) =>
         `${product.display_name} ${product.brand}`.toLowerCase().includes(nameFilter.trim().toLowerCase()),
       );
+  // v10.3: the watchlist lens narrows what is already visible (filters still apply).
+  const surfacedProducts = watchlistOnly && watchlist.length > 0
+    ? visibleProducts.filter((product) => watchlist.includes(product.id))
+    : visibleProducts;
+
+  function exportVisible() {
+    const rows = surfacedProducts.map((product) => ({
+      product: product.display_name,
+      brand: product.brand,
+      category: categoryById.get(product.category_id)?.display_name ?? "",
+      price: product.current_price,
+      currency: product.current_currency ?? "",
+      availability: product.current_availability ?? "",
+      last_observed: product.last_observed_at,
+      watched: watchlist.includes(product.id) ? "yes" : "no",
+    }));
+    const count = downloadCsv(
+      `marketpulse-catalogue-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { header: "Product", value: (row) => row.product },
+        { header: "Brand", value: (row) => row.brand },
+        { header: "Category", value: (row) => row.category },
+        { header: "Current price", value: (row) => row.price },
+        { header: "Currency", value: (row) => row.currency },
+        { header: "Availability", value: (row) => row.availability },
+        { header: "Last observed", value: (row) => row.last_observed },
+        { header: "Watchlist", value: (row) => row.watched },
+      ],
+      rows,
+    );
+    pushToast(
+      count === 0
+        ? { title: "Nothing to export", description: "No products match the current filters.", tone: "info" }
+        : { title: `Catalogue exported (${String(count)} rows)`, description: "The CSV download has started.", tone: "ok" },
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -452,6 +550,18 @@ export function CataloguePage() {
         >
           {formOpen ? "Close form" : "New product"}
         </Button>
+        <Button
+          variant="secondary"
+          onClick={() => { setWatchlistOnly((only) => !only); }}
+          aria-pressed={watchlistOnly}
+          disabled={watchlist.length === 0}
+          title={watchlist.length === 0 ? "Star a product to build your watchlist" : undefined}
+        >
+          ★ Watchlist{watchlist.length > 0 ? ` (${String(watchlist.length)})` : ""}
+        </Button>
+        <Button variant="secondary" onClick={exportVisible} disabled={surfacedProducts.length === 0}>
+          Export CSV
+        </Button>
         {products.isSuccess && (
           <span className="text-sm text-ink-400" role="status">
             {products.data.total} product{products.data.total === 1 ? "" : "s"}
@@ -469,7 +579,7 @@ export function CataloguePage() {
       {categoryFormOpen ? <NewCategoryForm onDone={() => { setCategoryFormOpen(false); }} /> : null}
 
       {products.isPending ? (
-        <p role="status">Loading products…</p>
+        <SkeletonCards count={2} />
       ) : products.isError ? (
         <ErrorState message={messageOf(products.error)} onRetry={() => void products.refetch()} />
       ) : products.data.items.length === 0 ? (
@@ -483,6 +593,7 @@ export function CataloguePage() {
             <caption className="sr-only">Product catalogue</caption>
             <thead className="bg-navy-850 text-ink-400">
               <tr>
+                <th scope="col" className="w-8 px-2 py-2 font-medium" aria-label="Watchlist" />
                 <th scope="col" className="px-4 py-2 font-medium">Product</th>
                 <th scope="col" className="px-4 py-2 font-medium">Category</th>
                 <th scope="col" className="px-4 py-2 font-medium">Current price</th>
@@ -491,8 +602,11 @@ export function CataloguePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-navy-700">
-              {visibleProducts.map((product) => (
+              {surfacedProducts.map((product) => (
                 <tr key={product.id} className="hover:bg-navy-850">
+                  <td className="px-2 py-2">
+                    <WatchlistStar productId={product.id} active={watchlist.includes(product.id)} onToggle={toggleWatch} />
+                  </td>
                   <td className="px-4 py-2">
                     <Link
                       to={`/catalogue/${product.id}`}

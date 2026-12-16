@@ -12,6 +12,7 @@ import { useState } from "react";
 import { ChartCard, PriceHistoryLineChart, StatCard } from "../../components/ui/Wow";
 import { PageIntro, SourceLink } from "../../components/research";
 import { AISummaryCard } from "../../components/AISummaryCard";
+import { DeltaBadge, pushToast, SkeletonCards } from "../../components/ui/Advanced";
 import {
   catalogueApi,
   matchingApi,
@@ -20,6 +21,7 @@ import {
   type SummaryRow,
 } from "../../lib/api";
 import { formatDate, formatMoney, messageOf } from "../../lib/format";
+import { downloadCsv } from "../../lib/export";
 
 function percentText(value: string | null): string {
   if (value === null) return "n/a";
@@ -139,6 +141,44 @@ export function PriceIntelligencePage() {
     ...new Set(["USD", ...(dataCurrencies.filter((code): code is string => code !== null))]),
   ].sort();
 
+  /** v10.3: hand the comparison table to the owner as CSV (real rows only). */
+  function exportSummary() {
+    const count = downloadCsv(
+      `marketpulse-price-intelligence-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { header: "Product", value: (row: SummaryRow) => row.product_name },
+        { header: "Your price", value: (row: SummaryRow) => row.position.customer_price ?? "" },
+        { header: "Currency", value: (row: SummaryRow) => row.position.currency ?? "" },
+        {
+          header: "Competitor range",
+          value: (row: SummaryRow) =>
+            row.buckets
+              .map((bucket) => `${bucket.currency} ${Number(bucket.minimum).toFixed(2)}-${Number(bucket.maximum).toFixed(2)}`)
+              .join(" | "),
+        },
+        {
+          header: "Absolute vs median",
+          value: (row: SummaryRow) => (row.position.comparable ? row.position.absolute_to_median ?? "" : ""),
+        },
+        {
+          header: "Percent vs median",
+          value: (row: SummaryRow) => (row.position.comparable ? row.position.percent_to_median ?? "" : ""),
+        },
+        {
+          header: "Samples",
+          value: (row: SummaryRow) => row.buckets.reduce((total, bucket) => total + bucket.sample_count, 0),
+        },
+        { header: "Match confidence", value: (row: SummaryRow) => row.match_confidence ?? "" },
+      ],
+      rows,
+    );
+    pushToast(
+      count === 0
+        ? { title: "Nothing to export", description: "The comparison table has no rows yet.", tone: "info" }
+        : { title: `Price intelligence exported (${String(count)} rows)`, description: "The CSV download has started.", tone: "ok" },
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <PageIntro
@@ -242,9 +282,18 @@ export function PriceIntelligencePage() {
               ))}
             </select>
           </label>
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={exportSummary}
+            disabled={rows.length === 0}
+            title="Download the comparison table as CSV"
+          >
+            Export CSV
+          </button>
         </div>
         {summary.isLoading ? (
-          <p className="mt-3 text-sm text-ink-300">Loading comparison table…</p>
+          <SkeletonCards count={2} />
         ) : (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[640px] text-left text-xs text-ink-200">
@@ -286,9 +335,21 @@ export function PriceIntelligencePage() {
                           .join(" · ")}
                   </td>
                   <td className="py-2">
-                    {row.position.comparable
-                      ? `${moneyText(row.position.absolute_to_median, row.position.currency)} (${percentText(row.position.percent_to_median)})`
-                      : "not comparable"}
+                    {row.position.comparable ? (
+                      <>
+                        <span className="whitespace-nowrap">
+                          {moneyText(row.position.absolute_to_median, row.position.currency)} ({percentText(row.position.percent_to_median)})
+                        </span>
+                        <span className="ml-2 inline-flex align-middle">
+                          <DeltaBadge
+                            value={row.position.percent_to_median === null ? null : Number(row.position.percent_to_median)}
+                            goodWhen="down"
+                          />
+                        </span>
+                      </>
+                    ) : (
+                      "not comparable"
+                    )}
                   </td>
                   <td className="py-2">
                     {row.buckets.reduce((total, bucket) => total + bucket.sample_count, 0)}

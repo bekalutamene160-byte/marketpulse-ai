@@ -776,6 +776,7 @@ class PydanticAIAnalyst:
         model_name: str,
         api_key: str | None = None,
         base_url: str | None = None,
+        fallback_models: tuple[str, ...] = (),
     ) -> None:
         self._gateway = gateway
         self._provider_name = provider_name
@@ -784,16 +785,23 @@ class PydanticAIAnalyst:
         # v8: OpenAI-compatible gateways (Groq is the shipped default) point at a
         # different host; pydantic-ai's OpenAIProvider accepts a base_url override.
         self._base_url = base_url
+        # v10.3: same-provider model fallback chain (the owner's "no more
+        # guessing" directive). The live deployment showed whole classes of
+        # turns failing on one reasoning model while other models on the SAME
+        # key and wire succeed. Each fallback model runs the full bounded
+        # attempt loop before the turn may fail; see ``answer``.
+        self._fallback_models = tuple(fallback_models)
 
     async def answer(self, request: AgentTurnRequest) -> AgentTurnResult:
         """One LLM turn: tools through the gateway, output schema-validated.
 
-        If the provider fails with a TRANSIENT error, this raises so the
-        service records an ``unavailable`` run (ADR-018). If the model's JSON
-        fails validation, that is PERMANENT (never retried on a fallback).
+        The turn runs the v10.3 model fallback chain: the configured model
+        first, then each configured fallback model, before a transient
+        failure may surface. A schema-invalid answer stays PERMANENT (never
+        retried on a fallback model).
         """
         try:
-            import pydantic_ai
+            import pydantic_ai  # noqa: F401 - the availability probe; Agent imports below
         except ImportError as error:  # pragma: no cover - optional extra
             raise RuntimeError("pydantic-ai is not installed") from error
 
@@ -928,8 +936,104 @@ class PydanticAIAnalyst:
         # both the domain allowlist and the SQL executor catalogue in tests.
         tools = [_make_tool(name, argument) for name, argument in LLM_TOOL_SPECS]
 
-        last_error: Exception | None = None
+        # v9.8: composed once — it only depends on the request.
+        prompt = self._compose_prompt(request)
+
+        # v10.3: the model fallback chain (the owner's "no more guessing"
+        # directive, with the live failure taxonomy as evidence: HTTP 400
+        # tool_use_failed, structured-output rejections, reasoning-channel
+        # overflows — all model-shaped, all on one key). One model failing is
+        # a routed event, not a dead turn: each fallback model runs the FULL
+        # bounded attempt loop (native → prompted → freeform, 429/413
+        # backoffs) before the turn may fail. §11.6 still holds: a
+        # schema-invalid answer is PERMANENT and is never retried anywhere.
+        models = [self._model_name]
+        models.extend(name for name in self._fallback_models if name != self._model_name)
+        payload: dict[str, Any] | None = None
         token_usage: dict[str, int] | None = None
+        last_error: Exception | None = None
+        for index, model_name in enumerate(models):
+            try:
+                payload, token_usage = await self._run_turn(model_name, prompt, tools, request)
+                break
+            except Exception as error:  # noqa: BLE001 - the ADR-018 boundary
+                from marketpulse.infrastructure.llm.providers import ProviderInvalidAnswer
+
+                last_error = error
+                if isinstance(error, ProviderInvalidAnswer):
+                    raise
+                if index + 1 < len(models):
+                    _logger.warning(
+                        "analyst LLM model %s failed on run %s (%s: %.200s) — trying "
+                        "fallback model %s",
+                        model_name,
+                        request.run_id,
+                        type(error).__name__,
+                        str(error),
+                        models[index + 1],
+                    )
+                    continue
+        if payload is None:
+            # the LAST model's own error class propagates unchanged, so the
+            # run record and the _PROVIDER_REASONS mapping keep their honest
+            # per-failure wording (rate limit vs rejected vs outage)
+            if last_error is None:  # pragma: no cover - defensive: the chain always sets it
+                raise RuntimeError("the analyst LLM model chain failed without an error")
+            raise last_error
+
+        raw_citations = payload.get("citations") or []
+        canonical_citations, invalid_reference = _canonicalize_citations(
+            raw_citations, evidence_by_ref
+        )
+        if invalid_reference:
+            return AgentTurnResult(
+                text=(
+                    "The AI Analyst could not verify one or more evidence references "
+                    "against the records returned by its tools. No answer was accepted."
+                ),
+                status=RunStatus.FAILED.value,
+                abstention=None,
+                citations=(),
+                confidence=None,
+                tool_calls=tuple(tool_calls),
+                limitations=(
+                    "At least one citation did not match evidence returned by a successful "
+                    "tool call."
+                ),
+                token_usage=token_usage,
+            )
+        return AgentTurnResult(
+            text=str(payload.get("answer") or ""),
+            status=str(payload.get("status") or RunStatus.ABSTAINED.value),
+            abstention=payload.get("abstention"),
+            citations=tuple(canonical_citations),
+            confidence=_verified_confidence(
+                payload.get("confidence"), canonical_citations, evidence_by_ref
+            ),
+            tool_calls=tuple(tool_calls),
+            limitations=str(payload.get("limitations") or ""),
+            token_usage=token_usage,
+        )
+
+    async def _run_turn(
+        self,
+        model_name: str,
+        prompt: str,
+        tools: list[Any],
+        request: AgentTurnRequest,
+    ) -> tuple[dict[str, Any], dict[str, int] | None]:
+        """One model's full bounded attempt loop: native structured output →
+        prompted output → freeform capture, with the 429/413 backoffs and the
+        tool_use_failed salvage.
+
+        Returns ``(validated payload, token usage)``. Raises on failure:
+        transient / rejected / output-validation classes may drive the v10.3
+        model chain in ``answer``; ProviderInvalidAnswer is PERMANENT (§11.6)
+        and stops the whole turn.
+        """
+        payload: dict[str, Any] | None = None
+        token_usage: dict[str, int] | None = None
+        last_error: Exception | None = None
         # v9.8: OpenAI-compatible gateways differ in structured-output support.
         # Native json_schema responses work on OpenAI and newer Groq models, but
         # GLM-class models and several free tiers reject or ignore
@@ -939,14 +1043,11 @@ class PydanticAIAnalyst:
         # on an output-validation failure attempt 2 rebuilds the agent with
         # PromptedOutput (the schema moves into the prompt) and asks again.
         prompted_output = False
-        # v9.8: composed once — it only depends on the request, and binding it
-        # before the loop guarantees the freeform salvage below can use it.
-        prompt = self._compose_prompt(request)
         for _attempt in range(_MAX_TURN_ATTEMPTS):
             try:
                 from pydantic_ai import Agent, UsageLimits
 
-                model = self._resolve_model(pydantic_ai)
+                model = self._resolve_model(model_name)
                 # Native (type) mode vs prompted mode are both valid Agent
                 # output specs (pydantic-ai OutputSpec covers both shapes).
                 output_spec: (
@@ -994,9 +1095,7 @@ class PydanticAIAnalyst:
                 )
 
                 last_error = error
-                if isinstance(error, ProviderInvalidAnswer):
-                    raise
-                if isinstance(error, ProviderUnavailable):
+                if isinstance(error, (ProviderInvalidAnswer, ProviderUnavailable)):
                     raise
                 detail = _provider_error_detail(error)
                 if detail is None:
@@ -1024,7 +1123,7 @@ class PydanticAIAnalyst:
                         # tool_use_failed salvage philosophy: the model's own
                         # words are recovered instead of dropping the turn.
                         salvaged = await self._freeform_capture(
-                            prompt, tools, request, usage_limits
+                            model_name, prompt, tools, request, usage_limits
                         )
                         if salvaged is not None:
                             payload = salvaged
@@ -1084,43 +1183,13 @@ class PydanticAIAnalyst:
                 ) from error
         else:  # pragma: no cover - defensive: loop exhausted without payload
             raise RuntimeError(f"agent run failed: {last_error}")
-
-        raw_citations = payload.get("citations") or []
-        canonical_citations, invalid_reference = _canonicalize_citations(
-            raw_citations, evidence_by_ref
-        )
-        if invalid_reference:
-            return AgentTurnResult(
-                text=(
-                    "The AI Analyst could not verify one or more evidence references "
-                    "against the records returned by its tools. No answer was accepted."
-                ),
-                status=RunStatus.FAILED.value,
-                abstention=None,
-                citations=(),
-                confidence=None,
-                tool_calls=tuple(tool_calls),
-                limitations=(
-                    "At least one citation did not match evidence returned by a successful "
-                    "tool call."
-                ),
-                token_usage=token_usage,
-            )
-        return AgentTurnResult(
-            text=str(payload.get("answer") or ""),
-            status=str(payload.get("status") or RunStatus.ABSTAINED.value),
-            abstention=payload.get("abstention"),
-            citations=tuple(canonical_citations),
-            confidence=_verified_confidence(
-                payload.get("confidence"), canonical_citations, evidence_by_ref
-            ),
-            tool_calls=tuple(tool_calls),
-            limitations=str(payload.get("limitations") or ""),
-            token_usage=token_usage,
-        )
+        if payload is None:  # pragma: no cover - defensive: the else clause already raised
+            raise RuntimeError(f"agent run failed: {last_error}")
+        return payload, token_usage
 
     async def _freeform_capture(
         self,
+        model_name: str,
         prompt: str,
         tools: list[Any],
         request: AgentTurnRequest,
@@ -1134,7 +1203,7 @@ class PydanticAIAnalyst:
             from pydantic_ai import Agent
 
             schema = json.dumps(_StructuredAnalystAnswer.model_json_schema(), ensure_ascii=False)
-            model = self._resolve_model()
+            model = self._resolve_model(model_name)
             agent = Agent(
                 model=model,
                 output_type=str,
@@ -1158,7 +1227,7 @@ class PydanticAIAnalyst:
             )
             return None
 
-    def _resolve_model(self, module: Any = None) -> Any:
+    def _resolve_model(self, model_name: str) -> Any:
         """Map the configured provider to a PydanticAI model instance.
 
         Imports the model classes DIRECTLY from their submodules: pydantic-ai
@@ -1183,13 +1252,13 @@ class PydanticAIAnalyst:
                 if self._base_url
                 else OpenAIProvider(api_key=self._api_key or "")
             )
-            return chat_model(self._model_name, provider=provider)
+            return chat_model(model_name, provider=provider)
         if self._provider_name == "anthropic_compatible":
             from pydantic_ai.models.anthropic import AnthropicModel
             from pydantic_ai.providers.anthropic import AnthropicProvider
 
             return AnthropicModel(
-                self._model_name,
+                model_name,
                 provider=AnthropicProvider(api_key=self._api_key or ""),
             )
         raise RuntimeError(f"no PydanticAI model for provider {self._provider_name!r}")

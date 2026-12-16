@@ -19,6 +19,7 @@ import { Suspense } from "react";
 import { motion } from "framer-motion";
 import { PageFallback } from "./PageFallback";
 import { ConnectionBanner } from "./ConnectionBanner";
+import { CommandPalette, ToastStack } from "../components/ui/Advanced";
 import {
   currentConnectionState,
   subscribeConnectionState,
@@ -151,6 +152,22 @@ export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLElement>(null);
+  // v10.3: the Ctrl/⌘+K command palette — keyboard-first navigation across
+  // every surface (Linear/Vercel pattern), mounted once at the shell level.
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   // Escape closes the mobile menu; focus returns to the toggle button.
   useEffect(() => {
@@ -193,18 +210,28 @@ export function AppShell() {
       {/* Mobile top bar */}
       <header className="mp-mobile-bar flex items-center justify-between px-4 py-3 md:hidden">
         <span className="font-semibold tracking-wide text-gold-300">MARKETPULSE <span className="text-ink-100">AI</span></span>
-        <button
-          ref={menuButtonRef}
-          type="button"
-          className="mp-menu-toggle rounded-lg px-3 py-1.5 text-sm text-ink-100"
-          aria-expanded={menuOpen}
-          aria-controls="app-sidebar"
-          onClick={() => {
-            setMenuOpen((open) => !open);
-          }}
-        >
-          {menuOpen ? "Close menu" : "Open menu"}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="mp-menu-toggle rounded-lg px-3 py-1.5 text-sm text-ink-100"
+            aria-haspopup="dialog"
+            onClick={() => { setPaletteOpen(true); }}
+          >
+            Search
+          </button>
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className="mp-menu-toggle rounded-lg px-3 py-1.5 text-sm text-ink-100"
+            aria-expanded={menuOpen}
+            aria-controls="app-sidebar"
+            onClick={() => {
+              setMenuOpen((open) => !open);
+            }}
+          >
+            {menuOpen ? "Close menu" : "Open menu"}
+          </button>
+        </div>
       </header>
 
       {/* Sidebar (off-canvas on mobile) */}
@@ -318,7 +345,19 @@ export function AppShell() {
             </span>
             <span className="truncate text-sm font-medium text-ink-100">{currentPage}</span>
           </div>
-          <ConnectionIndicator />
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              className="mp-breadcrumb-chip hidden items-center gap-2 sm:inline-flex"
+              aria-haspopup="dialog"
+              onClick={() => { setPaletteOpen(true); }}
+              title="Open the command palette (Ctrl+K)"
+            >
+              Search
+              <kbd className="mp-kbd">Ctrl K</kbd>
+            </button>
+            <ConnectionIndicator />
+          </div>
         </div>
         <div className="mp-content mp-page px-4 py-6 md:px-8 md:py-8">
           <ConnectionBanner />
@@ -342,6 +381,9 @@ export function AppShell() {
           </Suspense>
         </div>
       </main>
+
+      <CommandPalette open={paletteOpen} onClose={() => { setPaletteOpen(false); }} />
+      <ToastStack />
     </div>
   );
 }

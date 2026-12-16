@@ -106,6 +106,52 @@ def _is_lookup_shaped(question: str) -> bool:
     return _LOOKUP_INTENT.search(question) is not None
 
 
+#: v10.3: the degraded answer when NEITHER capability could serve the turn.
+#: Warm and human (the owner's directive: a refusal must never read like an
+#: error), honest about the transient cause, and actionable: retry soon, or
+#: ask a direct data question the deterministic capability serves instantly.
+_DEGRADED_TEXT_TEMPLATE = (
+    "I could not finish the full analysis just now — the AI reasoning engine "
+    "is briefly unavailable (the provider is rate-limiting or restarting; this "
+    "usually clears within a minute). Nothing in your workspace was affected.\n"
+    "{context_line}"
+    "You can:\n"
+    "• Try the same question again in a moment — I will run the full reasoning "
+    "engine as soon as the provider answers.\n"
+    "• Ask a direct question I can answer instantly from your own data, e.g. "
+    "\u201cWhich competitors are registered?\u201d, \u201cHow many products are in my "
+    "catalogue?\u201d or \u201cWhat is in my latest report?\u201d."
+)
+
+
+def _degraded_result(standby: AgentTurnResult, error: Exception) -> AgentTurnResult:
+    """Compose the honest provider-unavailable abstention (v10.3, never raises).
+
+    The deterministic standby's own text — e.g. \u201cYour catalogue is empty for
+    that filter — add or import products first\u201d — is carried over as context
+    when present: it is deterministic output about the real workspace state,
+    so it is safe to show and often answers half of the question already.
+    """
+    standby_note = standby.text.strip() if standby.text else ""
+    context_line = (
+        f"What I checked directly in your data first: {standby_note}\n" if standby_note else ""
+    )
+    return AgentTurnResult(
+        text=_DEGRADED_TEXT_TEMPLATE.format(context_line=context_line),
+        status="abstained",
+        abstention=AbstentionReason.PROVIDER_UNAVAILABLE.value,
+        citations=(),
+        confidence=None,
+        tool_calls=(),
+        limitations=(
+            "the LLM capability failed this turn "
+            f"({type(error).__name__}) and the deterministic capability had no "
+            "route for the question either; answered with the honest degraded "
+            "abstention instead of an error"
+        ),
+    )
+
+
 class HybridAnalyst:
     """Per-task router: deterministic for lookups, LLM for reasoning, and a
     deterministic safety net when the LLM provider fails."""
@@ -167,4 +213,19 @@ class HybridAnalyst:
                     f"{standby.limitations} {note}".strip() if standby.limitations else note
                 )
                 return dataclasses.replace(standby, limitations=limitations)
-            raise
+            # v10.3 (the owner's "no more guessing" directive): when NEITHER
+            # capability can answer, the turn still never ends in an error
+            # wall. The old behavior re-raised and surfaced as "The AI Analyst
+            # is temporarily unavailable (the configured LLM provider did not
+            # answer)" — indistinguishable from a broken product. Now the turn
+            # returns an honest, user-friendly degraded abstention: what
+            # happened in plain words, what still works, and exactly what to
+            # do next (retry soon, or ask a direct question the deterministic
+            # capability serves instantly).
+            _LOGGER.warning(
+                "analyst run %s degraded: neither capability answered (%s) — "
+                "serving the honest provider-unavailable abstention",
+                request.run_id,
+                type(error).__name__,
+            )
+            return _degraded_result(standby, error)

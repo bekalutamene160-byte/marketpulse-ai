@@ -918,6 +918,15 @@ def get_report_service(
 ReportServiceDep = Annotated[ReportService, Depends(get_report_service)]
 
 
+#: v10.3: the analyst's model fallback chain (same provider, same key). The
+#: primary is whatever configuration selected (auto + key → openai/gpt-oss-120b);
+#: when that model fails a turn (rejected request, rate limit, structured-output
+#: rejection, outage), the turn retries on these Groq models before failing —
+#: llama-3.3-70b-versatile is Groq's strongest tool-calling model and
+#: llama-3.1-8b-instant is the fast, JSON-reliable last resort.
+_ANALYST_FALLBACK_MODELS = ("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
+
+
 def _resolve_analyst_agent(
     gateway: ToolGateway,
     *,
@@ -986,6 +995,15 @@ def _resolve_analyst_agent(
                     model_name=effective_model,
                     api_key=api_key,
                     base_url=base_url,
+                    # v10.3: same-provider model fallback chain (the owner's
+                    # "no more guessing" directive). The live failure taxonomy
+                    # is model-shaped (gpt-oss reasoning-channel overflow,
+                    # structured-output rejections) while other models on the
+                    # SAME key and wire succeed — so a failed model routes to
+                    # the next one instead of killing the turn.
+                    fallback_models=tuple(
+                        name for name in _ANALYST_FALLBACK_MODELS if name != effective_model
+                    ),
                 ),
             ),
             effective_provider,
@@ -1032,6 +1050,10 @@ def get_analyst_service(
         provider_name=provider_name,
         model_name=model_name or "deterministic-stub",
         daily_run_quota=settings.analyst_daily_run_quota,
+        # v10.3: the deterministic rescue capability — an LLM answer that
+        # cannot pass the grounding check no longer ends the turn as the old
+        # NOT_GROUNDED wall when the deterministic router can answer instead.
+        rescue_agent=DeterministicAnalyst(gateway),
     )
 
 

@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { SourceLink } from "../../components/research";
 import { AISummaryCard } from "../../components/AISummaryCard";
+import { pushToast } from "../../components/ui/Advanced";
 import { StatCard } from "../../components/ui/Wow";
 
 import {
@@ -20,6 +21,7 @@ import {
   type FactorRow,
   type OpportunityRow,
 } from "../../lib/api";
+import { downloadCsv } from "../../lib/export";
 
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong.";
@@ -429,14 +431,46 @@ export function OpportunitiesPage() {
             <h1 className="mp-page-title">Product opportunities</h1>
             <p className="mp-page-subtitle">Prioritize assortment gaps using local competitor evidence, customer feedback, global signals, and retailer fit.</p>
           </div>
-          <button
-            type="button"
-            className="rounded-md border border-navy-600 px-3 py-1.5 text-sm text-ink-100 hover:bg-navy-800 disabled:opacity-50"
-            onClick={() => { refresh.mutate(); }}
-            disabled={refresh.isPending}
-          >
-            Refresh opportunities
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="rounded-md border border-navy-600 px-3 py-1.5 text-sm text-ink-100 hover:bg-navy-800 disabled:opacity-50"
+              onClick={() => {
+                const rows = opportunities.data ?? [];
+                const count = downloadCsv(
+                  `marketpulse-opportunities-${new Date().toISOString().slice(0, 10)}.csv`,
+                  [
+                    { header: "Opportunity", value: (row: OpportunityRow) => row.display_name },
+                    { header: "Category", value: (row: OpportunityRow) => row.category_slug },
+                    { header: "Score", value: (row: OpportunityRow) => row.score.toFixed(2) },
+                    { header: "Confidence", value: (row: OpportunityRow) => row.confidence.toFixed(2) },
+                    { header: "Status", value: (row: OpportunityRow) => row.status },
+                    { header: "Why", value: (row: OpportunityRow) => row.why },
+                    { header: "Next validation", value: (row: OpportunityRow) => row.validate_next },
+                    { header: "Owner notes", value: (row: OpportunityRow) => row.owner_notes ?? "" },
+                  ],
+                  rows,
+                );
+                pushToast(
+                  count === 0
+                    ? { title: "Nothing to export", description: "No opportunity candidates yet.", tone: "info" }
+                    : { title: `Opportunities exported (${String(count)} rows)`, description: "The CSV download has started.", tone: "ok" },
+                );
+              }}
+              disabled={(opportunities.data ?? []).length === 0}
+              title="Download the shortlist as CSV"
+            >
+              Export CSV
+            </button>
+            <button
+              type="button"
+              className="rounded-md border border-navy-600 px-3 py-1.5 text-sm text-ink-100 hover:bg-navy-800 disabled:opacity-50"
+              onClick={() => { refresh.mutate(); }}
+              disabled={refresh.isPending}
+            >
+              Refresh opportunities
+            </button>
+          </div>
         </div>
         <p role="note" className="mt-4 max-w-4xl rounded-xl border border-navy-600 bg-navy-900/70 px-4 py-3 text-xs leading-relaxed text-ink-300">
           {limitations.data?.limitations ??

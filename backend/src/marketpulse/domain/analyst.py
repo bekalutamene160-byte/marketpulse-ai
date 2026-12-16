@@ -122,6 +122,12 @@ class AbstentionReason(StrEnum):
     # claims, so they must not be forced through the citation gate (which is
     # what previously turned a plain "hello" into an error-looking refusal).
     SMALL_TALK = "small_talk"
+    # v10.3: the LLM capability could not serve a reasoning turn (provider
+    # outage, rate limit, or a rejected request) and the deterministic
+    # capability had no route for it either. The turn still ANSWERS — with an
+    # honest degraded abstention and concrete next steps — instead of the old
+    # error-shaped "temporarily unavailable" wall.
+    PROVIDER_UNAVAILABLE = "provider_unavailable"
 
 
 @dataclass(frozen=True, slots=True)

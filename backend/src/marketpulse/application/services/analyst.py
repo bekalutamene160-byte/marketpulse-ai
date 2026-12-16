@@ -62,9 +62,12 @@ from marketpulse.domain.analyst import (
 from marketpulse.domain.audit import AuditAction
 
 UNAVAILABLE_TEXT = (
-    "The AI Analyst is temporarily unavailable (the configured LLM provider did "
-    "not answer). Your dashboards, sources, and collection keep working; try "
-    "again in a moment."
+    "I could not complete this turn — the AI reasoning engine is briefly "
+    "unavailable (rate limits or a provider restart; this usually clears within "
+    "a minute). Nothing in your workspace was affected: dashboards, sources, and "
+    "collection keep working. Try again in a moment, or ask a direct question "
+    "such as \u201cWhich competitors are registered?\u201d that I answer instantly from "
+    "your own data."
 )
 
 #: v8.3: the provider's OWN reason, surfaced instead of a bare "unavailable".
@@ -101,6 +104,7 @@ class AnalystService:
         model_name: str = "deterministic-stub",
         budgets: AgentBudgets | None = None,
         daily_run_quota: int | None = None,
+        rescue_agent: AnalystAgent | None = None,
     ) -> None:
         self._agent = agent
         self._conversations = conversations
@@ -111,6 +115,13 @@ class AnalystService:
         self._provider = provider_name
         self._model = model_name
         self._budgets = budgets or DEFAULT_BUDGETS
+        # v10.3: the deterministic rescue capability (the owner's "no more
+        # guessing" directive). When the LLM's answer fails the grounding
+        # check even after the corrective retry, this agent — the deterministic
+        # router — gets one honest shot at the question so the turn ends in a
+        # real, cited answer instead of the old ANALYST_NOT_GROUNDED wall.
+        # None (default) keeps the exact pre-v10.3 behavior.
+        self._rescue_agent = rescue_agent
         # Phase 13 (§11.4 check 7): the optional per-org daily run quota. None
         # (the shipped default) means unlimited — a cost-control option, never
         # a silent behavior change.
@@ -356,13 +367,53 @@ class AnalystService:
                     ),
                 )
                 problems = []
+        if problems and self._rescue_agent is not None:
+            # v10.3: the reasoning engine could not produce a citable answer,
+            # but the turn does not die as the old ANALYST_NOT_GROUNDED wall.
+            # The deterministic capability gets one honest shot at the same
+            # question; when it can answer from the workspace tools, the user
+            # gets a REAL answer with citations (or a useful unblock hint).
+            try:
+                rescue_candidate = await self._rescue_agent.answer(
+                    AgentTurnRequest(
+                        run_id=uuid.uuid4(),
+                        organization_id=ctx.organization_id,
+                        user_id=user_id,
+                        question=question,
+                        history=tuple(history),
+                        workspace_memories=tuple(memories),
+                        budgets=self._budgets,
+                        allowlisted_tools=frozenset(),
+                        progress=progress,
+                    )
+                )
+            except Exception as rescue_error:  # noqa: BLE001 - the rescue must never break a turn
+                _logger.warning(
+                    "analyst deterministic rescue failed (org %s): %s: %.200s",
+                    ctx.organization_id,
+                    type(rescue_error).__name__,
+                    str(rescue_error),
+                )
+                rescue_candidate = None
+            if rescue_candidate is not None and not self._grounding_problems(rescue_candidate):
+                turn = dataclasses.replace(
+                    rescue_candidate,
+                    tool_calls=tuple(turn.tool_calls) + tuple(rescue_candidate.tool_calls),
+                    limitations=(
+                        (rescue_candidate.limitations + " " if rescue_candidate.limitations else "")
+                        + "answered by the deterministic capability after the reasoning "
+                        "engine could not produce a fully cited answer"
+                    ),
+                )
+                problems = []
         if problems:
             grounded_failure_text = (
-                "The AI Analyst could not produce a properly cited answer for this "
-                "question, so nothing was accepted (a factual answer must cite its "
-                "stored evidence). Try rephrasing the question — e.g. name the "
-                "product, competitor, or topic directly — or ask for a trend instead "
-                "of an exact figure."
+                "I could not verify a cited answer for this question this time, so I will "
+                "not present unverified claims. Your data is unaffected. The most reliable "
+                "next steps: name the product, competitor, or topic directly (e.g. \u201cWhy "
+                "is Competitor X cheaper on my <product>?\u201d), ask for a trend instead of "
+                "an exact figure, or retry in a moment — the reasoning engine answers most "
+                "questions on a second try."
             )
             failure_run = self._runs.create(
                 AgentRunSnapshot(

@@ -10,8 +10,10 @@ on the task — not only deterministic". Pinned here:
 - an LLM hard failure (Groq 413 token limit, rate limit, outage) falls back
   to the deterministic answer with an honest handoff note instead of ending
   the turn with nothing;
-- when the deterministic router cannot answer either, the original error
-  still propagates (the honest unavailable path is preserved).
+- when the deterministic router cannot answer either, the turn STILL answers:
+  v10.3 replaced the old re-raise (which surfaced as the error-shaped
+  "temporarily unavailable" wall) with an honest, user-friendly degraded
+  abstention carrying concrete next steps.
 """
 
 from __future__ import annotations
@@ -151,15 +153,26 @@ def test_llm_failure_falls_back_to_the_deterministic_answer() -> None:
     assert "deterministic capability" in result.limitations
 
 
-def test_when_neither_capability_answers_the_error_still_propagates() -> None:
+def test_when_neither_capability_answers_the_turn_still_answers_usefully() -> None:
+    """v10.3 (the owner's 'no more guessing' directive): neither capability
+    answering used to re-raise and surface as the error-shaped 'temporarily
+    unavailable' wall. Now the turn returns an honest, user-friendly degraded
+    abstention — never an exception, never an error wall."""
     from marketpulse.infrastructure.llm.providers import ProviderRateLimited
 
     deterministic = _StubAgent("deterministic", _result("cannot route", status="abstained"))
     llm = _StubAgent("pydantic_ai", error=ProviderRateLimited("rate limited (HTTP 429)"))
     hybrid = HybridAnalyst(deterministic, llm)
 
-    with pytest.raises(ProviderRateLimited):
-        asyncio.run(hybrid.answer(_request("What does this chart mean for my strategy?")))
+    result = asyncio.run(hybrid.answer(_request("What does this chart mean for my strategy?")))
+
+    assert result.status == "abstained"
+    assert result.abstention == "provider_unavailable"
+    assert "reasoning engine" in result.text
+    assert "Try the same question again" in result.text
+    assert result.citations == () and result.confidence is None
+    assert result.tool_calls == ()
+    assert "LLM capability failed" in result.limitations
 
 
 # --- v10.2: the greeting fast path -------------------------------------------------

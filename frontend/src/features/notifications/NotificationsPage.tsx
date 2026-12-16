@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { PageIntro, SourceLink } from "../../components/research";
 import { AISummaryCard } from "../../components/AISummaryCard";
+import { pushToast, SkeletonCards } from "../../components/ui/Advanced";
 import { StatCard } from "../../components/ui/Wow";
 
 import {
@@ -162,6 +163,9 @@ function NotificationCard({
 export function NotificationsPage() {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<string>("");
+  // v10.3: severity lens over the loaded inbox (chips, not another server call).
+  const [severityFilter, setSeverityFilter] = useState<string>("");
+  const [markAllPending, setMarkAllPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   // v9.7.3: one draft PER rule. The old single shared `thresholdDraft` string
   // mirrored every price-change rule's input at once, so typing a threshold
@@ -233,6 +237,32 @@ export function NotificationsPage() {
 
   const prefsData = prefs.data;
   const rulesData = rules.data ?? [];
+  const alerts = notifications.data ?? [];
+  const visibleAlerts = severityFilter === ""
+    ? alerts
+    : alerts.filter((alert) => alert.severity === severityFilter);
+  const unreadCount = alerts.filter((alert) => alert.status === "unread").length;
+
+  /** v10.3: one click clears the whole unread inbox (honest toast when done). */
+  async function markAllRead() {
+    const unreadIds = alerts.filter((alert) => alert.status === "unread").map((alert) => alert.id);
+    if (unreadIds.length === 0) return;
+    setMarkAllPending(true);
+    try {
+      await Promise.all(unreadIds.map((id) => notificationsApi.markRead(id)));
+      setActionError(null);
+      invalidate();
+      pushToast({
+        title: `Marked ${String(unreadIds.length)} notification${unreadIds.length === 1 ? "" : "s"} as read`,
+        description: "Your inbox is clear. Alert rules keep running.",
+        tone: "ok",
+      });
+    } catch (error) {
+      setActionError(messageOf(error));
+    } finally {
+      setMarkAllPending(false);
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -257,29 +287,53 @@ export function NotificationsPage() {
       ) : null}
 
       <section className="rounded-lg border border-navy-700 bg-navy-900 p-4" aria-label="Notification list">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-ink-100">Inbox</h2>
-          <label className="flex items-center gap-2 text-xs text-ink-300">
-            Status
-            <select
-              className={selectClass}
-              value={statusFilter}
-              onChange={(event) => { setStatusFilter(event.target.value); }}
-              aria-label="Status filter"
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => { void markAllRead(); }}
+              disabled={unreadCount === 0 || markAllPending}
+              title={unreadCount === 0 ? "Nothing unread" : `Mark ${String(unreadCount)} as read`}
             >
-              <option value="">all</option>
-              <option value="unread">unread</option>
-              <option value="read">read</option>
-              <option value="acknowledged">acknowledged</option>
-              <option value="resolved">resolved</option>
-            </select>
-          </label>
+              {markAllPending ? "Marking…" : `Mark all read${unreadCount > 0 ? ` (${String(unreadCount)})` : ""}`}
+            </button>
+            <label className="flex items-center gap-2 text-xs text-ink-300">
+              Status
+              <select
+                className={selectClass}
+                value={statusFilter}
+                onChange={(event) => { setStatusFilter(event.target.value); }}
+                aria-label="Status filter"
+              >
+                <option value="">all</option>
+                <option value="unread">unread</option>
+                <option value="read">read</option>
+                <option value="acknowledged">acknowledged</option>
+                <option value="resolved">resolved</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Severity filter">
+          {["", "info", "low", "medium", "high", "critical"].map((severity) => (
+            <button
+              key={severity === "" ? "all" : severity}
+              type="button"
+              className={`mp-chip ${severityFilter === severity ? "mp-chip--gold" : ""}`}
+              aria-pressed={severityFilter === severity}
+              onClick={() => { setSeverityFilter(severity); }}
+            >
+              {severity === "" ? "all severities" : severity}
+            </button>
+          ))}
         </div>
         {notifications.isLoading ? (
-          <p className="mt-3 text-sm text-ink-300">Loading…</p>
+          <SkeletonCards count={2} />
         ) : (
           <ul className="mt-3 flex flex-col gap-3">
-            {(notifications.data ?? []).map((alert: AlertRow) => (
+            {visibleAlerts.map((alert: AlertRow) => (
               <NotificationCard
                 key={alert.id}
                 alert={alert}
@@ -289,7 +343,7 @@ export function NotificationsPage() {
                 onResolve={() => { transition.mutate({ alertId: alert.id, action: "resolve" }); }}
               />
             ))}
-            {(notifications.data ?? []).length === 0 ? (
+            {visibleAlerts.length === 0 ? (
               <li className="text-sm text-ink-300">Nothing here — all quiet.</li>
             ) : null}
           </ul>
