@@ -168,7 +168,7 @@ job semantics identical to the brokered path.
 ## Quality gates
 
 ```bash
-cd backend  && uv run pytest -q                  # 1,170+ unit tests + live-PostgreSQL integration suite
+cd backend  && uv run pytest -q                  # 1,190+ unit tests + live-PostgreSQL integration suite
 cd backend  && uv run ruff check src tests       # lint: zero warnings
 cd backend  && uv run mypy src                   # strict typing
 cd frontend && npm run build                     # tsc -b (strict) + Vite production build
@@ -178,6 +178,27 @@ cd frontend && npx vitest run                    # 107 component/API tests
 CI runs the full chain on every push; the e2e Playwright walkthrough
 ([`frontend/e2e/walkthrough.spec.ts`](frontend/e2e/walkthrough.spec.ts)) exercises
 register → catalogue → sources → analyst on a live boot.
+
+## Recent hardening (v10.4)
+
+- **The deterministic analyst is the shipped mode.** Live probes through
+  December 2026 plus the provider's own notices settled it: Groq's free tier
+  fails most reasoning turns (llama models decommissioned 2026-08-16,
+  Enterprise-only after; tighter TPM/RPD caps), and the v10.3 fallback chain's
+  IDs were among the dead. A professional product must not lean on a provider
+  it cannot rely on. The new master switch `MP_ANALYST_LLM_ENABLED` ships
+  `false`: every question is answered instantly from stored evidence with
+  citations — no provider, no waiting, no "unavailable" anything. The hybrid
+  routing, model fallback chain (now pointing at surviving IDs:
+  `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`), and never-raise guarantees stay
+  intact behind the flag for funded providers. Page AI summaries follow the
+  same switch (deterministic templates when off).
+- **Overview is the report, not a link directory.** The quick-action strip and
+  the surface bento are gone. In their place: per-domain report panels with
+  working charts over REAL rows — the catalogue's price landscape (histogram
+  of recorded prices, one currency per chart, honest exclusions) and the
+  opportunities score board (top factor scores). Empty domains say so instead
+  of showing a placeholder.
 
 ## Recent hardening (v10.3)
 

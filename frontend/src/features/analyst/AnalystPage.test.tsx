@@ -176,9 +176,11 @@ describe("AnalystPage", () => {
       await screen.findByText(/grounded in cited workspace records/),
     ).toBeInTheDocument();
     expect(screen.getByText("Suggested questions")).toBeInTheDocument();
-    // v9.4.1 renamed the deterministic-mode banner copy; the mock returns
-    // agent_kind "deterministic", so the honest fallback banner must show.
-    expect(await screen.findByText("Deterministic fallback · LLM reasoning inactive")).toBeInTheDocument();
+    // v10.4: deterministic is the deliberate shipped mode — the banner
+    // presents it as the first-class analyst it is (provider label included).
+    expect(
+      await screen.findByText("Deterministic analyst · instant evidence-grounded answers (stub)"),
+    ).toBeInTheDocument();
     expect(screen.getByText("List my catalogue products with their latest prices.")).toBeInTheDocument();
   });
 

@@ -488,39 +488,45 @@ export function AnalystPage() {
 
       {capabilities.data ? (
         (() => {
-          // v9.8: three honest modes. "hybrid" is the GOOD state (both
-          // capabilities route per task) — the old banner read any non-llm
-          // mode as "LLM reasoning inactive", telling owners with a working
-          // key exactly the wrong thing.
+          // v9.8: three honest modes. v10.4: "deterministic" is the DELIBERATE
+          // shipped mode (the owner's call after the 2026 free-tier provider
+          // cuts), presented as the professional first-class analyst it is —
+          // not as a "fallback".
           const mode = capabilities.data.mode ?? capabilities.data.agent_kind;
-          const healthy = mode === "hybrid" || mode === "llm";
-          const label =
-            mode === "hybrid"
-              ? `Hybrid analyst · deterministic lookups + LLM reasoning (${capabilities.data.provider} / ${capabilities.data.model})`
-              : mode === "llm"
-                ? `LLM agent mode · ${capabilities.data.provider} / ${capabilities.data.model}`
-                : "Deterministic fallback · LLM reasoning inactive";
+          const hybrid = mode === "hybrid";
+          const llmOnly = mode === "llm";
+          const label = hybrid
+            ? `Hybrid analyst · deterministic lookups + LLM reasoning (${capabilities.data.provider} / ${capabilities.data.model})`
+            : llmOnly
+              ? `LLM agent mode · ${capabilities.data.provider} / ${capabilities.data.model}`
+              : `Deterministic analyst · instant evidence-grounded answers (${capabilities.data.provider})`;
           return (
             <section
-              className={`rounded-xl border p-4 ${healthy ? "border-emerald-700/40 bg-emerald-950/15" : "border-amber-700/50 bg-amber-950/20"}`}
+              className={`rounded-xl border p-4 ${
+                hybrid
+                  ? "border-emerald-700/40 bg-emerald-950/15"
+                  : llmOnly
+                    ? "border-emerald-700/40 bg-emerald-950/15"
+                    : "border-sky-700/40 bg-sky-950/15"
+              }`}
               aria-label="Analyst operating mode"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-ink-100">{label}</h2>
-                <Pill tone={healthy ? "ok" : "warn"}>
-                  {mode === "hybrid"
+                <Pill tone={hybrid || llmOnly ? "ok" : "info"}>
+                  {hybrid
                     ? "Both capabilities active"
-                    : mode === "llm"
+                    : llmOnly
                       ? "LLM configured"
-                      : "Deterministic fallback"}
+                      : "Deterministic mode"}
                 </Pill>
               </div>
               <p className="mt-1 text-xs text-ink-300">
-                {healthy
-                  ? mode === "hybrid"
-                    ? "Lookup questions are answered instantly from stored records; analysis, comparison and why/how questions reason over your data with the LLM. If the provider fails mid-turn, the deterministic capability answers and the run record says so."
-                    : "Every question reasons over your workspace data with the configured provider."
-                  : "To enable reasoning: set MP_LLM_API_KEY (optionally MP_LLM_MODEL and MP_LLM_BASE_URL) in backend/.env, restart the API — the banner turns green and analysis questions are answered with the LLM. Lookups stay instant either way."}
+                {hybrid
+                  ? "Lookup questions are answered instantly from stored records; analysis, comparison and why/how questions reason over your data with the LLM. If the provider fails mid-turn, the deterministic capability answers and the run record says so."
+                  : llmOnly
+                    ? "Every question reasons over your workspace data with the configured provider."
+                    : "Every question is answered instantly from your stored evidence with citations — catalogue and price history, competitors, customer voice themes, trends, opportunities, sources, monitoring, and reports. No provider dependency, no waiting, no outages. Operators can enable LLM reasoning with MP_ANALYST_LLM_ENABLED=true plus a provider key."}
               </p>
             </section>
           );

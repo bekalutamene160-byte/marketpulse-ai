@@ -209,6 +209,16 @@ class Settings(BaseSettings):
     llm_model: str = "deterministic-stub"
     llm_api_key: str | None = None
     llm_base_url: str | None = None
+    # v10.4: the LLM capability ships OFF. Live probes through 2026-12 showed
+    # why: Groq's free-tier cuts (llama models decommissioned 2026-08-16,
+    # tighter per-minute/per-day limits) made provider-side failures the norm —
+    # reasoning turns died mid-answer and surfaced as "unavailable" walls. The
+    # deterministic analyst answers instantly from stored evidence with zero
+    # provider dependency, which is the professional default. Deployments with
+    # a working, funded provider set MP_ANALYST_LLM_ENABLED=true to re-enable
+    # the reasoning capability (the hybrid routing and model fallback chain
+    # stay fully intact behind this flag).
+    analyst_llm_enabled: bool = False
 
     # Phase 13 operational polish (§11.4 check 7, §14.2, §19.5 cost controls).
     # The daily agent-run quota is OFF by default (None = unlimited): the limit

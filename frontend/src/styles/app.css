@@ -452,7 +452,7 @@ body {
 
 /* ==========================================================================
    v10.3 advanced interaction layer — command palette, toasts, skeletons,
-   delta chips, quick actions, and the Overview surface bento. Additive only.
+   delta chips, and the watchlist star. Additive only.
    ========================================================================== */
 
 /* --- skeleton primitive (single shimmer block) ----------------------------- */
@@ -501,61 +501,6 @@ body {
 }
 .mp-palette-item.is-active .mp-kbd { border-color: rgba(210,177,91,.5); color: #ecd494; }
 
-/* --- Overview quick-action tiles ------------------------------------------------ */
-.mp-quick-action {
-  position: relative; display: flex; align-items: center; gap: 13px;
-  border: 1px solid var(--mp-border); border-radius: 14px;
-  background: linear-gradient(150deg, rgba(16,26,43,.9), rgba(11,19,32,.94));
-  padding: 14px 16px; overflow: hidden;
-  transition: transform .2s cubic-bezier(.22,1,.36,1), border-color .2s ease, box-shadow .2s ease;
-}
-.mp-quick-action::after {
-  content: ""; position: absolute; inset-inline: 0; bottom: 0; height: 1.5px;
-  background: linear-gradient(90deg, transparent, rgba(210,177,91,.55), transparent);
-  opacity: 0; transition: opacity .22s ease;
-}
-.mp-quick-action:hover {
-  transform: translateY(-2px);
-  border-color: rgba(210,177,91,.4);
-  box-shadow: 0 10px 26px -10px rgba(0,0,0,.55), 0 0 22px -12px rgba(210,177,91,.4);
-}
-.mp-quick-action:hover::after { opacity: 1; }
-.mp-quick-action-icon {
-  display: grid; place-items: center; flex: 0 0 auto;
-  width: 36px; height: 36px; border-radius: 10px;
-  border: 1px solid rgba(210,177,91,.35);
-  background: linear-gradient(145deg, rgba(210,177,91,.16), rgba(210,177,91,.04));
-  color: #ecd494;
-}
-.mp-quick-action-title { color: #f0f3f7; font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
-.mp-quick-action-hint { color: #8d9bb0; font-size: 11px; }
-
-/* --- Overview surface bento ------------------------------------------------------- */
-.mp-surface-tile {
-  position: relative; display: flex; flex-direction: column; gap: 4px;
-  border: 1px solid var(--mp-border); border-radius: 13px;
-  background: linear-gradient(155deg, rgba(15,24,40,.92), rgba(10,17,29,.95));
-  padding: 13px 15px; overflow: hidden;
-  transition: transform .2s cubic-bezier(.22,1,.36,1), border-color .2s ease, box-shadow .2s ease;
-}
-.mp-surface-tile:hover {
-  transform: translateY(-2px);
-  border-color: rgba(210,177,91,.38);
-  box-shadow: 0 10px 24px -10px rgba(0,0,0,.5);
-}
-.mp-surface-tile .mp-surface-arrow {
-  position: absolute; right: 12px; top: 12px; color: #5d6b80;
-  opacity: 0; transform: translateX(-4px);
-  transition: opacity .18s ease, transform .18s ease, color .18s ease;
-}
-.mp-surface-tile:hover .mp-surface-arrow { opacity: 1; transform: translateX(0); color: #ecd494; }
-.mp-surface-name { color: #edf1f7; font-size: 12.5px; font-weight: 650; letter-spacing: -.01em; }
-.mp-surface-hint { color: #8d9bb0; font-size: 10.5px; line-height: 1.5; }
-.mp-surface-count {
-  font-variant-numeric: tabular-nums; color: #ecd494;
-  font-size: 17px; font-weight: 700; letter-spacing: -.02em;
-}
-
 /* --- watchlist star ----------------------------------------------------------------- */
 .mp-star {
   border: none; background: none; padding: 2px; color: #4c5a70;
@@ -567,5 +512,5 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .mp-toast, .mp-palette { animation: none; }
-  .mp-quick-action, .mp-surface-tile, .mp-star, .mp-surface-arrow { transition: none; }
+  .mp-star { transition: none; }
 }

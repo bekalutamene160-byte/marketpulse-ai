@@ -1,17 +1,22 @@
 /**
- * Overview: the current organization and its workspaces, all REAL data from the
- * session-authenticated Phase 1 endpoints. Loading, empty and error states are
+ * Overview: the organization's intelligence report, all REAL data from the
+ * session-authenticated endpoints. Loading, empty and error states are
  * explicit — no mock data is ever rendered (Phase 2 exit gate).
  *
  * v10 redesign: constellation hero, animated KPI cards with icons, a real
- * radial source-health gauge, the severity of unread alerts, competitor-state
- * distribution chart, freshness meters and score bars for top opportunities.
- * Every number still comes from the same live endpoints.
+ * radial source-health gauge, severity meters, competitor-state chart,
+ * freshness meters and score bars for top opportunities.
+ *
+ * v10.4: the owner's direction — this page is the REPORTS dashboard, not a
+ * link directory. The quick-action strip and the surface bento are gone;
+ * in their place, per-domain report panels with working charts fed by the
+ * same live endpoints: the catalogue's price landscape (histogram of REAL
+ * recorded prices) and the opportunities score board (top factor scores).
+ * Every figure is real; empty domains say so honestly instead of a placeholder.
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router-dom";
 
 import { Button, TextField } from "../../components/ui/Controls";
 import { Card, EmptyState, ErrorState, StatusBadge } from "../../components/ui/Feedback";
@@ -26,15 +31,6 @@ import {
   IconSparkles,
   IconTarget,
   IconUsers,
-  IconBell,
-  IconGlobe,
-  IconPulse,
-  IconReport,
-  IconScale,
-  IconShield,
-  IconTrending,
-  IconUpload,
-  IconVoice,
 } from "../../components/ui/icons";
 import {
   ChartCard,
@@ -45,7 +41,14 @@ import {
   UsageBarChart,
   DistributionBarChart,
 } from "../../components/ui/Wow";
-import { opsApi, overviewApi, tenantApi, usageApi } from "../../lib/api";
+import {
+  catalogueApi,
+  opportunitiesApi,
+  opsApi,
+  overviewApi,
+  tenantApi,
+  usageApi,
+} from "../../lib/api";
 import { formatDate, formatDateTime, messageOf } from "../../lib/format";
 
 /** The right icon for each known business metric key (falls back to the box). */
@@ -74,42 +77,37 @@ const SEVERITY_CHIP: Record<string, string> = {
   info: "mp-chip",
 };
 
-/**
- * v10.3: every surface of the product, one arrow-click away from the command
- * center. Counts render ONLY when the same live endpoints already provide a
- * real number — a tile never shows an invented figure.
- */
-const SURFACES: {
-  to: string;
-  name: string;
-  hint: string;
-  icon: React.ReactNode;
-  countFrom: "products" | "competitors" | "sources" | "alerts" | "analystRuns" | null;
-}[] = [
-  { to: "/catalogue", name: "Catalogue", hint: "Products, categories, stock", icon: <IconBox />, countFrom: "products" },
-  { to: "/competitors", name: "Competitors", hint: "Register, discovery, coverage", icon: <IconScale />, countFrom: "competitors" },
-  { to: "/price-intelligence", name: "Price intelligence", hint: "Gaps, history, comparables", icon: <IconTrending />, countFrom: null },
-  { to: "/trends", name: "Global trends", hint: "Signals, search interest, news", icon: <IconGlobe />, countFrom: null },
-  { to: "/voice", name: "Customer voice", hint: "Feedback themes with evidence", icon: <IconVoice />, countFrom: null },
-  { to: "/opportunities", name: "Opportunities", hint: "Scored demand gaps", icon: <IconTarget />, countFrom: null },
-  { to: "/analyst", name: "AI Analyst", hint: "Ask anything with citations", icon: <IconSparkles />, countFrom: "analystRuns" },
-  { to: "/notifications", name: "Notifications", hint: "Alerts, severity, rules", icon: <IconBell />, countFrom: "alerts" },
-  { to: "/reports", name: "Reports", hint: "Saved evidence snapshots", icon: <IconReport />, countFrom: null },
-  { to: "/sources", name: "Sources", hint: "Web, API and store connectors", icon: <IconPlug />, countFrom: "sources" },
-  { to: "/monitoring", name: "Monitoring", hint: "Collection runs and health", icon: <IconActivity />, countFrom: null },
-  { to: "/imports", name: "Import", hint: "Bulk catalogue upload", icon: <IconUpload />, countFrom: null },
-  { to: "/members", name: "Members", hint: "Team, roles, access", icon: <IconUsers />, countFrom: null },
-  { to: "/status", name: "System status", hint: "Platform health checks", icon: <IconShield />, countFrom: null },
-];
+/** Compact axis label for a price range bucket. */
+function moneyRange(low: number, high: number, closed = false): string {
+  const fmt = (value: number): string =>
+    Math.abs(value) >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(Math.round(value));
+  return closed ? `${fmt(low)}+` : `${fmt(low)}–${fmt(high)}`;
+}
 
-/** The high-frequency actions, straight from the command center. */
-const QUICK_ACTIONS = [
-  { to: "/analyst", name: "Ask the AI Analyst", hint: "Cited answers about your data", icon: <IconSparkles /> },
-  { to: "/competitors", name: "Discover competitors", hint: "Find and approve who to watch", icon: <IconScale /> },
-  { to: "/sources", name: "Connect a source", hint: "Web, API or store sync", icon: <IconPlug /> },
-  { to: "/imports", name: "Import catalogue", hint: "Bulk products from CSV", icon: <IconUpload /> },
-  { to: "/notifications", name: "Review alerts", hint: "What needs attention now", icon: <IconAlert /> },
-];
+/**
+ * Histogram of REAL recorded prices (v10.4). One currency at a time — mixing
+ * currencies in one axis would be a lie — so the largest currency group is
+ * charted and the panel states exactly that.
+ */
+function buildPriceBuckets(values: number[]): Array<{ label: string; value: number }> {
+  if (values.length < 2) {
+    return values.length === 1 ? [{ label: moneyRange(values[0] ?? 0, values[0] ?? 0), value: 1 }] : [];
+  }
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  if (max === min) return [{ label: moneyRange(min, min), value: values.length }];
+  const BINS = 6;
+  const width = (max - min) / BINS;
+  const counts: number[] = Array.from({ length: BINS }, () => 0);
+  for (const value of values) {
+    const index = Math.min(BINS - 1, Math.floor((value - min) / width));
+    counts[index] = (counts[index] ?? 0) + 1;
+  }
+  return counts.map((count, index) => ({
+    label: moneyRange(min + index * width, min + (index + 1) * width, index === BINS - 1),
+    value: count,
+  }));
+}
 
 export function OverviewPage() {
   const organization = useQuery({
@@ -146,13 +144,44 @@ export function OverviewPage() {
     ([label, value]) => ({ label, value }),
   );
   const severityEntries = Object.entries(business.data?.alerts_by_severity ?? {});
-  // v10.3: live counts for the surface bento — REAL numbers from the same
-  // endpoints this page already uses; null means "no number", never a guess.
-  const metricCount = (needle: string): number | null => {
-    if (business.data === undefined) return null;
-    const metric = business.data.metrics.find((entry) => entry.key.includes(needle));
-    return metric ? metric.value : null;
-  };
+  // v10.4 report panels: the catalogue's price landscape and the opportunities
+  // score board — both from the tenant's own rows, never invented.
+  const catalogueProducts = useQuery({
+    queryKey: ["overview-products"],
+    queryFn: ({ signal }) => catalogueApi.products({ limit: 100 }, signal),
+  });
+  const opportunities = useQuery({
+    queryKey: ["overview-opportunities"],
+    queryFn: ({ signal }) => opportunitiesApi.list({}, signal),
+  });
+  const pricedByCurrency = new Map<string, number[]>();
+  for (const product of catalogueProducts.data?.items ?? []) {
+    if (product.current_price === null) continue;
+    const currency = product.current_currency ?? "—";
+    const values = pricedByCurrency.get(currency) ?? [];
+    values.push(Number(product.current_price));
+    pricedByCurrency.set(currency, values);
+  }
+  let priceCurrency = "";
+  let priceSeries: number[] = [];
+  for (const [currency, values] of pricedByCurrency) {
+    if (values.length > priceSeries.length) {
+      priceCurrency = currency;
+      priceSeries = values;
+    }
+  }
+  const priceBuckets = buildPriceBuckets(priceSeries);
+  const priceExcluded = (catalogueProducts.data?.items ?? []).length - priceSeries.length;
+  const opportunityScoreRows = [...(opportunities.data ?? [])]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 8)
+    .map((opportunity) => ({
+      label:
+        opportunity.category_slug.length > 16
+          ? `${opportunity.category_slug.slice(0, 15)}…`
+          : opportunity.category_slug,
+      value: Number(opportunity.score.toFixed(1)),
+    }));
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [formMessage, setFormMessage] = useState<string | null>(null);
@@ -236,21 +265,8 @@ export function OverviewPage() {
         />
       </div>
 
-      {/* v10.3: command-center quick actions — one click to the five moves
-          that matter most, every tile a real route. */}
-      <section aria-label="Quick actions" className="mt-4">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          {QUICK_ACTIONS.map((action) => (
-            <Link key={action.to} to={action.to} className="mp-quick-action">
-              <span className="mp-quick-action-icon">{action.icon}</span>
-              <span className="min-w-0">
-                <span className="mp-quick-action-title block">{action.name}</span>
-                <span className="mp-quick-action-hint block">{action.hint}</span>
-              </span>
-            </Link>
-          ))}
-        </div>
-      </section>
+      {/* v10.4: the link directory is gone — this page is the report itself.
+          Navigation stays in the sidebar and the Ctrl/⌘K palette. */}
 
       {/* §9.6: the business dashboard — counts, register states, freshness. */}
       <section aria-label="Business overview">
@@ -402,39 +418,74 @@ export function OverviewPage() {
       </SectionReveal>
       </section>
 
-      {/* v10.3: the integration bento — every surface of the product, one
-          click from the command center, with live counts where they exist. */}
-      <SectionReveal className="mt-8" delay={0.04}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-ink-50">
-            <IconPulse /> Every surface, integrated
-          </h2>
-          <span className="mp-chip">Ctrl K opens the command palette</span>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-          {SURFACES.map((surface) => {
-            let count: number | null = null;
-            if (surface.countFrom === "products") count = metricCount("product");
-            else if (surface.countFrom === "competitors") count = metricCount("competitor");
-            else if (surface.countFrom === "sources") count = ops.data?.sources_total ?? null;
-            else if (surface.countFrom === "alerts") count = metricCount("alert");
-            else if (surface.countFrom === "analystRuns") count = usage.data?.agent_runs_today ?? null;
-            return (
-              <Link key={surface.to} to={surface.to} className="mp-surface-tile">
-                <span className="mp-surface-arrow" aria-hidden="true">→</span>
-                <span className="flex items-center gap-2 text-ink-300" aria-hidden="true">{surface.icon}</span>
-                <span className="mp-surface-name">{surface.name}</span>
-                <span className="mp-surface-hint">{surface.hint}</span>
-                {count !== null && (
-                  <span className="mp-surface-count" aria-label={`${String(count)} records`}>
-                    {String(count)}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
-        </div>
-      </SectionReveal>
+      {/* v10.4 report panels: catalogue price landscape + opportunities score
+          board — working charts over the tenant's REAL rows. */}
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <Card>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-ink-100">Catalogue · price landscape</h3>
+            {priceCurrency !== "" && <span className="mp-chip">{priceCurrency}</span>}
+          </div>
+          {catalogueProducts.isError ? (
+            <p className="mt-2 text-xs text-ink-400">
+              Catalogue rows could not be loaded: {messageOf(catalogueProducts.error)}
+            </p>
+          ) : catalogueProducts.isPending ? (
+            <p className="mt-2 text-xs text-ink-400">Reading your catalogue…</p>
+          ) : priceBuckets.length === 0 ? (
+            <p className="mt-2 text-xs text-ink-400">
+              No recorded prices yet — connect a source or record observations and the
+              price distribution appears here.
+            </p>
+          ) : (
+            <>
+              <div className="mp-chart-glaze mt-3">
+                <ChartCard title="" height={190}>
+                  <DistributionBarChart data={priceBuckets} valueLabel="products" />
+                </ChartCard>
+              </div>
+              <p className="mt-2 text-[11px] text-ink-500">
+                {String(priceSeries.length)} priced product{priceSeries.length === 1 ? "" : "s"} in{" "}
+                {priceCurrency}
+                {priceExcluded > 0 ? ` · ${String(priceExcluded)} without price data excluded` : ""} ·
+                first {String(catalogueProducts.data?.limit ?? 100)} rows read. One currency per chart
+                — mixing currencies in one axis would lie.
+              </p>
+            </>
+          )}
+        </Card>
+        <Card>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-ink-100">Opportunities · score board</h3>
+            {opportunityScoreRows.length > 0 && (
+              <span className="mp-chip">top {String(opportunityScoreRows.length)}</span>
+            )}
+          </div>
+          {opportunities.isError ? (
+            <p className="mt-2 text-xs text-ink-400">
+              Opportunities could not be loaded: {messageOf(opportunities.error)}
+            </p>
+          ) : opportunities.isPending ? (
+            <p className="mt-2 text-xs text-ink-400">Scoring board incoming…</p>
+          ) : opportunityScoreRows.length === 0 ? (
+            <p className="mt-2 text-xs text-ink-400">
+              No opportunity candidates yet — add fit categories and run Refresh on the
+              Opportunities page.
+            </p>
+          ) : (
+            <>
+              <div className="mp-chart-glaze mt-3">
+                <ChartCard title="" height={190}>
+                  <DistributionBarChart data={opportunityScoreRows} valueLabel="score" />
+                </ChartCard>
+              </div>
+              <p className="mt-2 text-[11px] text-ink-500">
+                Reproducible factor scores over stored evidence — not forecasts.
+              </p>
+            </>
+          )}
+        </Card>
+      </div>
 
       <SectionReveal className="mt-8" delay={0.08}>
         <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold text-ink-50">

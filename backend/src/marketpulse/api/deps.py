@@ -729,9 +729,12 @@ DiscoveryServiceDep = Annotated[DiscoveryService, Depends(get_discovery_service)
 
 # --- v9.5 dependencies (page-level AI summaries) ---
 def get_insights_service(settings: SettingsDep) -> InsightsService:
-    """The page-summary writer: LLM when a key is configured, honest
-    deterministic template otherwise. The provider mirrors the analyst's
-    resolution rules (auto + key -> openai_compatible)."""
+    """The page-summary writer: LLM when the reasoning capability is ENABLED
+    and a key is configured, honest deterministic template otherwise. The
+    provider mirrors the analyst's resolution rules (auto + key ->
+    openai_compatible); v10.4 adds the master switch — with the analyst's LLM
+    capability disabled, page summaries use the deterministic templates too,
+    so the whole product tells one consistent story."""
     from marketpulse.infrastructure.llm.providers import (
         OpenAICompatibleProvider,
     )
@@ -740,7 +743,7 @@ def get_insights_service(settings: SettingsDep) -> InsightsService:
     key = (settings.llm_api_key or "").strip()
     if provider_name == "auto":
         provider_name = "openai_compatible" if key else "stub"
-    if provider_name == "stub" or not key:
+    if not settings.analyst_llm_enabled or provider_name == "stub" or not key:
         # The StubProvider is the deterministic writer's no-op LLM marker:
         # the service treats a stub provider as "no LLM" and uses templates.
         return InsightsService(
@@ -919,12 +922,16 @@ ReportServiceDep = Annotated[ReportService, Depends(get_report_service)]
 
 
 #: v10.3: the analyst's model fallback chain (same provider, same key). The
-#: primary is whatever configuration selected (auto + key → openai/gpt-oss-120b);
-#: when that model fails a turn (rejected request, rate limit, structured-output
-#: rejection, outage), the turn retries on these Groq models before failing —
-#: llama-3.3-70b-versatile is Groq's strongest tool-calling model and
-#: llama-3.1-8b-instant is the fast, JSON-reliable last resort.
-_ANALYST_FALLBACK_MODELS = ("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
+#: v10.4: the analyst's model fallback chain (same provider, same key), rebuilt
+#: from the provider's own 2026 deprecations. Groq shut down llama-3.1-8b-instant
+#: and llama-3.3-70b-versatile on 2026-08-16 and moved them behind Enterprise
+#: access — the previous chain's IDs decommissioned, so every fallback died on
+#: the wire. The free/Developer tier now ships openai/gpt-oss-120b (quality),
+#: openai/gpt-oss-20b (fast reasoning) and qwen/qwen3.8-27b; the chain falls
+#: back through the survivors. NOTE: the whole LLM capability is OFF by default
+#: (MP_ANALYST_LLM_ENABLED) — this chain only matters when an operator re-enables
+#: it with a funded provider.
+_ANALYST_FALLBACK_MODELS = ("openai/gpt-oss-20b", "qwen/qwen3.8-27b")
 
 
 def _resolve_analyst_agent(
@@ -934,17 +941,19 @@ def _resolve_analyst_agent(
     model_name: str,
     api_key: str | None,
     base_url: str | None,
+    llm_enabled: bool = True,
 ) -> tuple[AnalystAgent, str, str]:
     """The provider→agent decision, extracted for direct unit testing (v8.1).
 
-    Rules, in order (v9.5 — "a pasted key is an activation", the owner's
-    "make it LLM, not deterministic" directive):
-    1. ``auto`` (the shipped default): a non-blank key activates the
+    Rules, in order:
+    0. v10.4: the master switch. ``llm_enabled=False`` (the shipped default via
+       MP_ANALYST_LLM_ENABLED) means the deterministic analyst serves EVERY
+       turn — instant, cited, zero provider dependency. The live 2026 probes
+       showed free-tier providers failing whole classes of reasoning turns;
+       a professional product must not lean on a provider it cannot rely on.
+    1. ``auto`` (the shipped provider default): a non-blank key activates the
        OpenAI-compatible LLM path with the shipped Groq default model; no
-       key means "not configured" and the deterministic agent serves. A
-       fresh setup with a pasted key is LLM on the first ask — the old
-       default shipped ``stub``, so the key sat idle and the analyst read
-       as deterministic (the top v9.4 support complaint).
+       key means "not configured" and the deterministic agent serves.
     2. ``stub`` is an EXPLICIT opt-out: the deterministic agent serves even
        when a key is set, labeled honestly.
     3. A named provider without a usable key is "not configured": the
@@ -954,6 +963,12 @@ def _resolve_analyst_agent(
        importable; otherwise the deterministic fallback keeps the service alive.
     Returns (agent, honest provider label, model name).
     """
+    if not llm_enabled:
+        return (
+            DeterministicAnalyst(gateway),
+            "deterministic (LLM reasoning disabled by configuration)",
+            "deterministic-stub",
+        )
     key_configured = bool((api_key or "").strip())
     effective_provider = provider_name
     effective_model = model_name
@@ -1039,6 +1054,9 @@ def get_analyst_service(
         model_name=settings.llm_model,
         api_key=settings.llm_api_key,
         base_url=settings.llm_base_url,
+        # v10.4: the master switch — the deterministic analyst is the shipped
+        # default; MP_ANALYST_LLM_ENABLED=true re-enables the LLM capability.
+        llm_enabled=settings.analyst_llm_enabled,
     )
     return AnalystService(
         agent=agent,
